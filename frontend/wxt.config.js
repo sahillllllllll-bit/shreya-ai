@@ -18,8 +18,10 @@ export default defineConfig({
         version: '1.0.0',
 
            permissions: [
-                "offscreen"
-            ],
+            "offscreen",
+            "storage",
+            "alarms"
+        ],
 
         host_permissions: [
           "http://127.0.0.1/*"

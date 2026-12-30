@@ -14,6 +14,18 @@ import {
 } from "../services/browserService.js";
 
 import {
+
+    enableWakeSession,
+
+    disableWakeSession,
+
+    restoreWakeSession,
+
+    handleSessionExpiry
+
+} from "../services/sessionService.js";
+
+import {
     relayPTT
 } from "../services/offscreenService.js";
 
@@ -22,6 +34,10 @@ import {
     sendVoiceCommand
 } from "../services/geminiService.js";
 
+
+import {
+    updateStatus
+} from "../services/statusService.js";
 
 
 // Supported websites
@@ -152,6 +168,70 @@ export default defineBackground(() => {
 
     console.log("Shreya AI background started");
 
+    // Restore saved session when Chrome starts
+chrome.runtime.onStartup.addListener(() => {
+
+    console.log("Shreya: Chrome started");
+
+    restoreWakeSession().catch(console.error);
+
+});
+
+
+// Restore after extension installation/update/reload
+chrome.runtime.onInstalled.addListener(() => {
+
+    restoreWakeSession().catch(console.error);
+
+});
+
+
+// Automatically disable expired sessions
+chrome.alarms.onAlarm.addListener((alarm) => {
+
+    handleSessionExpiry(alarm)?.catch(console.error);
+
+});
+
+    chrome.runtime.onConnect.addListener(port => {
+
+    if (
+        port.name !== "shreya-popup-recording" ||
+        port.sender?.url !== chrome.runtime.getURL("popup.html")
+    ) {
+        return;
+    }
+
+
+    let sessionId = null;
+
+
+    port.onMessage.addListener(message => {
+
+        sessionId = message.sessionId;
+
+    });
+
+
+    port.onDisconnect.addListener(() => {
+
+        // Cancel manual recording if the popup closes
+        if (sessionId) {
+
+            relayPTT({
+
+                action: "PTT_CANCEL",
+
+                sessionId
+
+            }).catch(console.error);
+
+        }
+
+    });
+
+});
+
 
     chrome.runtime.onMessage.addListener(
 
@@ -172,17 +252,115 @@ export default defineBackground(() => {
 
                 switch (message.action) {
                    
-                    case "PTT_START":
-                        return await relayPTT(message);
-
+                   case "PTT_START":
 
                     case "PTT_STOP":
-                        return await relayPTT(message);
-
 
                     case "PTT_CANCEL":
+
+                    case "WAKE_STATUS":
+
                         return await relayPTT(message);
 
+
+                    case "WAKE_ENABLE":
+
+                        // Only allow persistent activation from our popup
+                        if (
+                            sender.url !==
+                            chrome.runtime.getURL("popup.html")
+                        ) {
+                            throw new Error("Invalid activation request");
+                        }
+
+                        return await enableWakeSession();
+                    case "GET_PREFERRED_MICROPHONE": {
+
+                        const data = await chrome.storage.local.get(
+                            "shreyaPreferredMicrophone"
+                        );
+
+                        return data.shreyaPreferredMicrophone || "null";
+
+                    }
+
+
+                    case "SAVE_PREFERRED_MICROPHONE": {
+
+                        if (
+                            sender.url !== chrome.runtime.getURL("offscreen.html")
+                        ) {
+                            throw new Error("Invalid microphone request");
+                        }
+
+                        if (
+                            typeof message.deviceId !== "string" ||
+                            !message.deviceId.trim()
+                        ) {
+                            throw new Error("Invalid microphone");
+                        }
+
+                        await chrome.storage.local.set({
+
+                            shreyaPreferredMicrophone: message.deviceId
+
+                        });
+
+                        return true;
+
+                    }
+
+                    case "WAKE_DISABLE":
+
+                        if (
+                            sender.url !==
+                            chrome.runtime.getURL("popup.html")
+                        ) {
+                            throw new Error("Invalid deactivation request");
+                        }
+
+                        return await disableWakeSession();
+
+                    case "WAKE_STATUS":
+
+                        return await relayPTT(message);
+
+
+                    case "SHREYA_STATUS":
+
+                        // Only accept recording status from our offscreen page
+                        if (
+                            sender.url !==
+                            chrome.runtime.getURL("offscreen.html")
+                        ) {
+                            throw new Error("Invalid status sender");
+                        }
+
+                        await updateStatus(message);
+
+                        return true;
+                    case "MICROPHONE_CHANGE":
+
+                            // Allow microphone changes only from our popup
+                            if (
+                                sender.url !==
+                                chrome.runtime.getURL("popup.html")
+                            ) {
+
+                                throw new Error("Invalid microphone request");
+
+                            }
+
+                            if (
+                                typeof message.deviceId !== "string" ||
+                                !message.deviceId.trim()
+                            ) {
+
+                                throw new Error("Invalid microphone");
+
+                            }
+
+                            return await relayPTT(message);
                     // New AI voice command
                     case "VOICE_COMMAND": {
 

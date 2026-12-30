@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import {
     Mic,
@@ -6,146 +6,320 @@ import {
     LoaderCircle
 } from "lucide-react";
 
+import {
+    prepareWakeModel
+} from "../../services/wakeWordService.js";
 
-import useAudioRecorder
-    from "../../hooks/useAudioRecorder.js";
+import {
+
+    getMicrophones,
+
+    getPreferredMicrophone
+
+} from "../../services/audioDeviceService.js";
 
 
-import { audioToBase64 }
-    from "../../utils/audioUtils.js";
+async function sendCommand(action, options = {}) {
 
+    const response =
+        await chrome.runtime.sendMessage({
+
+            action,
+
+            ...options
+
+        });
+
+    if (!response?.success) {
+
+        throw new Error(
+            response?.error || "Command failed"
+        );
+
+    }
+
+    return response.result;
+
+}
 
 
 function App() {
 
+    const [status, setStatus] = useState({
 
-    const [isProcessing, setIsProcessing] =
+        phase: "idle",
+
+        enabled: false,
+
+        message: "Ready"
+
+    });
+    
+    const [microphones, setMicrophones] =
+    useState([]);
+
+    const [preferredMic, setPreferredMic] =
+        useState("default");
+
+    const [micLoading, setMicLoading] =
         useState(false);
 
+    const [pending, setPending] = useState(false);
 
-    const [status, setStatus] =
-        useState("Ready to listen");
+    const [error, setError] = useState("");
 
+    const sessionRef = useRef(null);
 
-
-    const {
-
-        isRecording,
-
-        error,
-
-        startRecording,
-
-        stopRecording
-
-    } = useAudioRecorder();
+    const portRef = useRef(null);
 
 
+    const isRecording = status.phase === "recording";
 
-    // Send recorded audio to background worker
-    async function handleAudio(audioBlob) {
+    const isProcessing = status.phase === "processing";
+
+     useEffect(() => {
+
+            loadMicrophones();
+
+        }, []);
+
+    // Load current assistant state
+    useEffect(() => {
+
+        const port = chrome.runtime.connect({
+
+            name: "shreya-popup-recording"
+
+        });
+
+        portRef.current = port;
 
 
-        setIsProcessing(true);
+        function handleStatus(message, sender) {
 
-        setStatus("Understanding your command...");
+            if (
+                message.action === "SHREYA_STATUS" &&
+                sender.id === chrome.runtime.id &&
+                sender.url ===
+                    chrome.runtime.getURL("offscreen.html")
+            ) {
+
+                setStatus(message);
+
+
+                if ([
+                    "processing",
+                    "done",
+                    "idle",
+                    "error",
+                    "standby"
+                ].includes(message.phase)) {
+
+                    sessionRef.current = null;
+
+                }
+
+            }
+
+        }
+
+
+        chrome.runtime.onMessage.addListener(
+            handleStatus
+        );
+
+
+         
+        
+
+
+        sendCommand("WAKE_STATUS")
+
+            .then(setStatus)
+
+            .catch(error => setError(error.message));
+
+
+        return () => {
+
+            chrome.runtime.onMessage.removeListener(
+                handleStatus
+            );
+
+            port.disconnect();
+
+            portRef.current = null;
+
+        };
+
+    }, []);
+
+    async function loadMicrophones() {
+
+    try {
+
+        const devices = await getMicrophones();
+
+        const savedMic = await getPreferredMicrophone();
+
+        setMicrophones(devices);
+
+        setPreferredMic(savedMic);
+
+    } catch (error) {
+
+        setError(error.message);
+
+    }
+
+}
+
+     async function handleMicrophoneChange(event) {
+
+    const deviceId = event.target.value;
+
+    setMicLoading(true);
+    setPending(true);
+    setError("");
+
+    try {
+
+        const result = await sendCommand(
+            "MICROPHONE_CHANGE",
+            { deviceId }
+        );
+
+        setPreferredMic(deviceId);
+        setStatus(result);
+
+    } catch (error) {
+
+        setError(error.message);
+
+        await loadMicrophones();
+
+    } finally {
+
+        setMicLoading(false);
+        setPending(false);
+
+    }
+}
+
+
+    // Turn hands-free mode ON or OFF
+    async function toggleWakeMode() {
+
+        setPending(true);
+
+        setError("");
 
 
         try {
 
+            if (status.enabled) {
 
-            // Convert audio to Base64
-            const audio =
-                await audioToBase64(audioBlob);
+                const result =
+                    await sendCommand("WAKE_DISABLE");
+
+                setStatus(result);
+
+            } else {
+
+                // Download local language model if necessary
+                await prepareWakeModel(true);
 
 
+                const result =
+                    await sendCommand("WAKE_ENABLE");
 
-            // Send message to background worker
-            const response =
-                await chrome.runtime.sendMessage({
+                setStatus(result);
 
-                    action: "VOICE_COMMAND",
+            }
 
-                    audio: audio,
+        } catch (error) {
 
-                    mimeType: "audio/webm"
+            setError(error.message);
+
+        } finally {
+
+            setPending(false);
+
+        }
+
+    }
+
+
+    // Existing manual microphone functionality
+    async function handleMicrophone() {
+
+        setPending(true);
+
+        setError("");
+
+
+        try {
+
+            if (sessionRef.current) {
+
+                await sendCommand("PTT_STOP", {
+
+                    sessionId: sessionRef.current
+
+                });
+
+                sessionRef.current = null;
+
+                portRef.current?.postMessage({
+
+                    sessionId: null
+
+                });
+
+            } else {
+
+                const id = crypto.randomUUID();
+
+                sessionRef.current = id;
+
+
+                portRef.current?.postMessage({
+
+                    sessionId: id
 
                 });
 
 
+                const result =
+                    await sendCommand("PTT_START", {
 
-            if (!response?.success) {
+                        sessionId: id,
 
-                throw new Error(
+                        source: "popup"
 
-                    response?.error ||
-                    "Command failed"
+                    });
 
-                );
+                setStatus(result);
 
             }
 
-
-
-            console.log(response);
-
-
-            setStatus(
-                "Command executed successfully!"
-            );
-
-
         } catch (error) {
 
+            sessionRef.current = null;
 
-            setStatus(
-                "Error: " + error.message
-            );
-
+            setError(error.message);
 
         } finally {
 
-            setIsProcessing(false);
+            setPending(false);
 
         }
 
     }
 
 
-
-    // Microphone button handler
-    function handleMicrophone() {
-
-
-        if (isProcessing) {
-
-            return;
-
-        }
-
-
-
-        if (isRecording) {
-
-            stopRecording();
-
-        } else {
-
-
-            setStatus("Starting microphone...");
-
-
-            startRecording(handleAudio);
-
-        }
-
-    }
-
-
-
-    // Request microphone permission
+    // Existing permission page
     function enableMicrophone() {
-
 
         chrome.tabs.create({
 
@@ -158,12 +332,9 @@ function App() {
     }
 
 
-
     return (
 
-
-        <div className="w-[320px] min-h-[400px]
-                        bg-white text-black p-6">
+        <div className="w-[320px] bg-white text-black p-5">
 
 
             {/* Header */}
@@ -171,53 +342,103 @@ function App() {
             <div className="text-center">
 
                 <h1 className="text-2xl font-bold">
-
                     Shreya AI
-
                 </h1>
 
-
-                <p className="text-xs text-gray-500 mt-1">
-
+                <p className="text-xs text-gray-500">
                     Your Voice. Your Browser.
-
                 </p>
 
             </div>
 
 
+            {/* Wake Word Toggle */}
 
-            {/* Microphone Section */}
+            <div className="flex items-center justify-between
+                            border rounded-xl p-3 mt-5">
 
-            <div className="flex flex-col
-                            items-center mt-10">
+                <div>
 
+                    <p className="text-sm font-semibold">
+                        Hands-free mode
+                    </p>
+
+                    <p className="text-xs text-gray-500">
+                        Say "Shreya" to activate
+                    </p>
+
+                </div>
+
+
+                <button
+
+                    role="switch"
+
+                    aria-checked={status.enabled}
+
+                    aria-label="Hands-free mode"
+
+                    onClick={toggleWakeMode}
+
+                    disabled={pending}
+
+                    className={`w-11 h-6 rounded-full
+                    flex items-center p-1 transition
+
+                    ${status.enabled
+                        ? "bg-green-500"
+                        : "bg-gray-300"
+                    }`}
+
+                >
+
+                    <span className={`w-4 h-4 bg-white
+                        rounded-full transition-transform
+
+                        ${status.enabled
+                            ? "translate-x-5"
+                            : "translate-x-0"
+                        }`}
+
+                    />
+
+                </button>
+
+            </div>
+
+
+            {/* Manual microphone */}
+
+            <div className="flex flex-col items-center mt-7">
 
                 <button
 
                     onClick={handleMicrophone}
 
-                    disabled={isProcessing}
+                    disabled={
+                        pending ||
+                        isProcessing ||
+                        status.phase === "starting" ||
+                        (isRecording && !sessionRef.current)
+                    }
 
-                    className={`w-20 h-20
-                    rounded-full text-white
+                    className={`w-20 h-20 rounded-full
                     flex items-center justify-center
-                    transition cursor-pointer
+                    text-white transition cursor-pointer
 
                     ${isRecording
 
-                        ? "bg-red-500 animate-pulse"
+                        ? "bg-green-500 animate-pulse"
 
                         : isProcessing
 
-                            ? "bg-gray-500"
+                            ? "bg-amber-500"
 
                             : "bg-black"
 
                     }`}
 
                 >
-
 
                     {isProcessing ? (
 
@@ -236,89 +457,74 @@ function App() {
 
                     )}
 
-
                 </button>
 
 
+                <p className="mt-3 text-sm font-medium">
 
-                <p className="mt-4 font-medium">
+                    {isRecording
 
+                        ? "Listening..."
 
-                    {isProcessing
+                        : isProcessing
 
-                        ? "Processing..."
-
-                        : isRecording
-
-                            ? "Listening..."
+                            ? "Processing..."
 
                             : "Tap to speak"
 
                     }
 
-
-                </p>
-
-
-
-                <p className="text-xs
-                              text-gray-500 mt-2">
-
-                    {isRecording
-
-                        ? "Tap again to stop"
-
-                        : "Hindi · English · Hinglish"
-
-                    }
-
                 </p>
 
             </div>
 
 
+            {/* Current Status */}
 
-            {/* Status */}
-
-            <div className="bg-gray-100
-                            rounded-lg p-3 mt-6">
-
+            <div className="bg-gray-100 rounded-xl p-3 mt-5">
 
                 <p className="text-xs text-gray-500">
-
-                    Status
-
+                    Current status
                 </p>
-
 
                 <p className="text-sm mt-1">
 
-                    {error ||
+                    {pending
 
-                        (isRecording
+                        ? "Please wait..."
 
-                            ? "Recording your command..."
-
-                            : status)
+                        : error || status.message
 
                     }
 
                 </p>
 
-
             </div>
 
 
+            {/* Activation Methods */}
 
-            {/* Microphone Permission */}
+            <div className="mt-5 text-xs space-y-2">
+
+                <p className="font-semibold">
+                    Activation methods
+                </p>
+
+                <p>Alt + Shift + S — Open popup</p>
+
+                <p>Alt + Q / Fn + F8 — Hold to speak</p>
+
+                <p>Say "Shreya" — Hands-free activation</p>
+
+            </div>
+
 
             <button
 
                 onClick={enableMicrophone}
 
                 className="w-full border rounded-lg
-                           p-2 text-xs mt-4
-                           cursor-pointer"
+                           p-2 text-xs mt-4"
 
             >
 
@@ -327,34 +533,150 @@ function App() {
             </button>
 
 
+            <p className="text-[10px] text-gray-500
+            
+                          text-center mt-4">
 
-            <p className="text-[10px]
-                          text-gray-400 mt-3
-                          text-center">
-
-                Voice commands are processed using
-                Google Gemini.
+                Wake-word detection runs locally.
+                Recorded commands are processed by Gemini.
+                Hands-free mode keeps your microphone active.
 
             </p>
 
 
-
-            {/* Footer */}
-
-            <div className="border-t mt-5 pt-3
-                            text-center text-xs
-                            text-gray-400">
+            <p className="text-xs text-gray-400
+                          text-center border-t mt-4 pt-3">
 
                 Shreya AI | SV-1
 
-            </div>
+            </p>
 
+            {/* Audio Settings */}
+
+<div className="border rounded-xl p-3 mt-4">
+
+    <div className="flex items-center justify-between">
+
+        <p className="text-sm font-semibold">
+            Audio Settings
+        </p>
+
+        <button
+            onClick={loadMicrophones}
+            disabled={micLoading || pending}
+            className="text-xs text-blue-600 cursor-pointer"
+        >
+            Refresh
+        </button>
+
+    </div>
+
+
+    <label
+        htmlFor="preferred-mic"
+        className="text-xs text-gray-500 block mt-3"
+    >
+        Preferred microphone
+    </label>
+
+
+    <select
+
+        id="preferred-mic"
+
+        value={preferredMic}
+
+        onChange={handleMicrophoneChange}
+
+        disabled={
+            pending ||
+            micLoading ||
+            isRecording ||
+            isProcessing ||
+            status.phase === "starting"
+        }
+
+        className="w-full border rounded-lg
+                   p-2 text-xs mt-2 bg-white
+                   cursor-pointer"
+
+    >
+
+        <option value="default">
+
+            System Default
+
+        </option>
+
+
+        {/* Preserve unavailable saved selection */}
+        {preferredMic !== "default" &&
+            !microphones.some(
+                mic => mic.deviceId === preferredMic
+            ) && (
+
+                <option value={preferredMic} disabled>
+
+                    Previously selected microphone unavailable
+
+                </option>
+
+            )
+        }
+
+
+        {microphones.map((mic, index) => (
+
+            <option
+                key={mic.deviceId}
+                value={mic.deviceId}
+            >
+
+                {mic.label || `Microphone ${index + 1}`}
+
+            </option>
+
+        ))}
+
+    </select>
+
+
+    {micLoading && (
+
+        <p className="text-xs text-blue-600 mt-2">
+
+            Switching microphone...
+
+        </p>
+
+    )}
+
+
+    <p className="text-[10px] text-gray-500 mt-2">
+
+        Using your laptop microphone may improve
+        Bluetooth playback quality.
+
+    </p>
+
+
+    {microphones.length === 0 && (
+
+        <p className="text-[10px] text-amber-600 mt-2">
+
+            Enable microphone permission and refresh
+            the device list.
+
+        </p>
+
+    )}
+
+</div>
 
         </div>
 
     );
 
 }
-
 
 export default App;

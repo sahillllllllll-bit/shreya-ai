@@ -1,8 +1,8 @@
 export default defineContentScript({
 
-    // Websites where push-to-talk is available
     matches: [
         "https://www.google.com/*",
+        "https://www.google.co.in/*",
         "https://www.youtube.com/*",
         "https://chatgpt.com/*",
         "https://github.com/*",
@@ -17,30 +17,75 @@ export default defineContentScript({
 
         let sessionId = null;
 
+        let trigger = null;
 
-        // Send a message to background.js
-        function sendMessage(action, id) {
+        let indicator = null;
 
-            chrome.runtime.sendMessage({
-                action: action,
-                sessionId: id
-            }).catch(console.error);
+        let hideTimer = null;
+
+
+        // Send keyboard commands
+        async function send(action, id) {
+
+            try {
+
+                const response =
+                    await chrome.runtime.sendMessage({
+
+                        action,
+
+                        sessionId: id,
+
+                        source: "keyboard"
+
+                    });
+
+
+                if (!response?.success) {
+
+                    throw new Error(
+                        response?.error || "Action failed"
+                    );
+
+                }
+
+            } catch (error) {
+
+                console.error("Shreya:", error.message);
+
+            }
 
         }
 
 
-        // When the user presses F8
-        window.addEventListener("keydown", (event) => {
+        // Detect Alt + Q or F8
+        window.addEventListener("keydown", event => {
 
-            if (!event.isTrusted || event.key !== "F8") {
+            if (!event.isTrusted) {
                 return;
             }
 
+
+            const altQ =
+                event.altKey &&
+                event.code === "KeyQ";
+
+
+            const f8 =
+                event.code === "F8" ||
+                event.key === "F8";
+
+
+            if (!altQ && !f8) {
+                return;
+            }
+
+
             event.preventDefault();
+
             event.stopPropagation();
 
 
-            // Prevent repeated recording when holding F8
             if (event.repeat || sessionId) {
                 return;
             }
@@ -48,29 +93,40 @@ export default defineContentScript({
 
             sessionId = crypto.randomUUID();
 
+            trigger = altQ ? "altQ" : "f8";
 
-            console.log("Shreya: Recording started");
 
-
-            sendMessage("PTT_START", sessionId);
+            send("PTT_START", sessionId);
 
         }, true);
 
 
+        // Stop when shortcut is released
+        window.addEventListener("keyup", event => {
 
-        // When the user releases F8
-        window.addEventListener("keyup", (event) => {
+            if (!event.isTrusted || !sessionId) {
+                return;
+            }
 
-            if (
-                !event.isTrusted ||
-                event.key !== "F8" ||
-                !sessionId
-            ) {
+
+            const released =
+
+                trigger === "altQ"
+
+                    ? event.code === "KeyQ" ||
+                      event.key === "Alt"
+
+                    : event.code === "F8" ||
+                      event.key === "F8";
+
+
+            if (!released) {
                 return;
             }
 
 
             event.preventDefault();
+
             event.stopPropagation();
 
 
@@ -78,17 +134,15 @@ export default defineContentScript({
 
             sessionId = null;
 
+            trigger = null;
 
-            console.log("Shreya: Recording stopped");
 
-
-            sendMessage("PTT_STOP", id);
+            send("PTT_STOP", id);
 
         }, true);
 
 
-
-        // Cancel recording if the webpage loses focus
+        // Cancel on focus loss
         function cancelRecording() {
 
             if (!sessionId) {
@@ -99,7 +153,9 @@ export default defineContentScript({
 
             sessionId = null;
 
-            sendMessage("PTT_CANCEL", id);
+            trigger = null;
+
+            send("PTT_CANCEL", id);
 
         }
 
@@ -109,17 +165,191 @@ export default defineContentScript({
         window.addEventListener("pagehide", cancelRecording);
 
 
-        document.addEventListener("visibilitychange", () => {
+        document.addEventListener(
+            "visibilitychange",
+            () => {
 
-            if (document.hidden) {
-                cancelRecording();
+                if (document.hidden) {
+
+                    cancelRecording();
+
+                }
+
+            }
+        );
+
+
+        // Remove existing visual indicator
+        function hideIndicator() {
+
+            clearTimeout(hideTimer);
+
+            indicator?.remove();
+
+            indicator = null;
+
+        }
+
+
+        // Show visual feedback inside the webpage
+        function showIndicator(phase) {
+
+            hideIndicator();
+
+
+            const states = {
+
+                starting: {
+                    label: "Starting microphone...",
+                    color: "#94a3b8"
+                },
+
+                recording: {
+                    label: "Shreya is listening...",
+                    color: "#4ade80"
+                },
+
+                processing: {
+                    label: "Understanding command...",
+                    color: "#fbbf24"
+                },
+
+                done: {
+                    label: "Command completed",
+                    color: "#4ade80"
+                },
+
+                error: {
+                    label: "Command failed",
+                    color: "#f87171"
+                }
+
+            };
+
+
+            const state = states[phase];
+
+
+            if (!state || !document.documentElement) {
+                return;
             }
 
-        });
+
+            indicator = document.createElement("div");
+
+
+            indicator.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                z-index: 2147483647;
+                pointer-events: none;
+            `;
+
+
+            // Prevent website CSS from affecting our UI
+            const shadow = indicator.attachShadow({
+                mode: "closed"
+            });
+
+
+            const style = document.createElement("style");
+
+            style.textContent = `
+                .shreya-status {
+                    display: flex;
+                    align-items: center;
+                    gap: 12px;
+                    background: #171717;
+                    color: white;
+                    padding: 13px 20px;
+                    border-radius: 50px;
+                    font: 13px system-ui, sans-serif;
+                    box-shadow: 0 0 24px ${state.color}55;
+                    border: 1px solid ${state.color};
+                }
+
+                .dot {
+                    width: 9px;
+                    height: 9px;
+                    border-radius: 50%;
+                    background: ${state.color};
+                    box-shadow: 0 0 10px ${state.color};
+                }
+
+                .recording .dot {
+                    animation: pulse 1s infinite;
+                }
+
+                @keyframes pulse {
+                    50% {
+                        opacity: 0.4;
+                        transform: scale(1.3);
+                    }
+                }
+            `;
+
+
+            const container =
+                document.createElement("div");
+
+            container.className =
+                `shreya-status ${phase}`;
+
+            container.setAttribute("role", "status");
+
+
+            const dot = document.createElement("span");
+
+            dot.className = "dot";
+
+
+            const text = document.createElement("span");
+
+            text.textContent = state.label;
+
+
+            container.append(dot, text);
+
+            shadow.append(style, container);
+
+            document.documentElement.append(indicator);
+
+
+            // Automatically hide success and error messages
+            if (phase === "done" || phase === "error") {
+
+                hideTimer = setTimeout(
+                    hideIndicator,
+                    2500
+                );
+
+            }
+
+        }
+
+
+        // Listen for recording status from background
+        chrome.runtime.onMessage.addListener(
+
+            (message, sender) => {
+
+                if (
+                    sender.id === chrome.runtime.id &&
+                    message.action === "SHREYA_STATUS"
+                ) {
+
+                    showIndicator(message.phase);
+
+                }
+
+            }
+
+        );
+
+
+        console.log("Shreya controls initialized");
 
     }
 
 });
-
-
-

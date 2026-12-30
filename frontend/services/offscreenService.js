@@ -3,8 +3,6 @@ let creatingDocument = null;
 let messageQueue = Promise.resolve();
 
 
-
-// Check whether the offscreen document already exists
 async function hasOffscreenDocument() {
 
     const contexts = await chrome.runtime.getContexts({
@@ -22,14 +20,10 @@ async function hasOffscreenDocument() {
 }
 
 
-
-// Create a hidden audio recording document
 async function ensureOffscreenDocument() {
 
     if (await hasOffscreenDocument()) {
-
         return;
-
     }
 
 
@@ -43,7 +37,7 @@ async function ensureOffscreenDocument() {
                 reasons: ["USER_MEDIA"],
 
                 justification:
-                    "Record audio while the user holds the push-to-talk key"
+                    "User-enabled voice commands and local wake-word detection"
 
             }).finally(() => {
 
@@ -53,26 +47,36 @@ async function ensureOffscreenDocument() {
 
     }
 
-
     await creatingDocument;
 
 }
 
 
-
-// Forward keyboard actions to the offscreen document
 export function relayPTT(message) {
 
     const task = messageQueue.then(async () => {
 
-
-        if (message.action === "PTT_START") {
+       if (
+            message.action === "PTT_START" ||
+            message.action === "WAKE_ENABLE" ||
+            message.action === "MICROPHONE_CHANGE"
+        ) {
 
             await ensureOffscreenDocument();
 
         } else if (!(await hasOffscreenDocument())) {
 
-            return;
+            return {
+
+                success: true,
+
+                enabled: false,
+
+                phase: "idle",
+
+                message: "Ready"
+
+            };
 
         }
 
@@ -84,7 +88,14 @@ export function relayPTT(message) {
 
                 action: message.action,
 
-                sessionId: message.sessionId
+                sessionId: message.sessionId,
+
+                source: message.source,
+
+                expiresAt: message.expiresAt,
+
+                // NEW
+                deviceId: message.deviceId
 
             });
 
@@ -103,7 +114,6 @@ export function relayPTT(message) {
     });
 
 
-    // Keep the queue usable even if an operation fails
     messageQueue = task.catch(() => {});
 
 

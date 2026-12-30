@@ -2,37 +2,555 @@ import {
     audioToBase64
 } from "../../utils/audioUtils.js";
 
+import {
+    prepareWakeModel,
+    createWakeWordDetector
+} from "../../services/wakeWordService.js";
 
+import {
+    startSilenceDetection
+} from "../../services/silenceDetection.js";
+
+import {
+
+    getPreferredMicrophone,
+
+    savePreferredMicrophone,
+
+    openPreferredMicrophone
+
+} from "../../services/audioDeviceService.js";
+
+
+let stream = null;
 let activeRecording = null;
-
 let isProcessing = false;
+let wakeEnabled = false;
+
+let wakeExpiresAt = 0;
+
+let expiryTimer = null;
+let microphoneChanging = false;
 
 
+let status = {
+    phase: "idle",
+    enabled: false,
+    message: "Ready"
+};
 
-// Start microphone recording
-async function startRecording(sessionId) {
 
-    if (activeRecording || isProcessing) {
-        return;
+// Publish status to background and popup
+function publish(phase, message = "") {
+
+    status = {
+        phase,
+        enabled: wakeEnabled,
+        message,
+        expiresAt: wakeExpiresAt
+   };
+
+    chrome.runtime.sendMessage({
+
+        action: "SHREYA_STATUS",
+
+        ...status
+
+    }).catch(console.error);
+
+}
+
+
+// Get or reuse microphone stream
+async function getMicrophone() {
+
+    // Reuse the existing microphone stream
+    if (stream?.active) {
+        return stream;
+    }
+
+    // Open the user's preferred microphone
+    stream = await openPreferredMicrophone();
+
+    console.log(
+        "Shreya microphone:",
+        stream.getAudioTracks()[0]?.label
+    );
+
+    return stream;
+
+}
+
+
+async function changeMicrophone(deviceId) {
+
+    if (
+        activeRecording ||
+        isProcessing ||
+        microphoneChanging
+    ) {
+
+        throw new Error(
+            "Finish the current command first"
+        );
+
     }
 
 
-    // Request microphone access
-    const stream =
-        await navigator.mediaDevices.getUserMedia({
+    microphoneChanging = true;
 
-            audio: {
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true
-            }
+    let previousId;
 
-        });
+    let previousExpiry = 0;
+
+    let changed = false;
 
 
     try {
 
-        const recorder = new MediaRecorder(stream, {
+        previousId = await getPreferredMicrophone();
+
+        if (previousId === deviceId) {
+
+            return status;
+
+        }
+
+
+        expireWakeModeIfNeeded();
+
+
+        // Preserve the existing 45-day session expiry
+        previousExpiry = wakeEnabled
+            ? wakeExpiresAt
+            : 0;
+
+
+        changed = true;
+
+
+        // Release the old microphone
+        if (wakeEnabled) {
+
+            disableWakeMode();
+
+        } else {
+
+            releaseMicrophone();
+
+        }
+
+
+        // Save new microphone
+        await savePreferredMicrophone(deviceId);
+
+
+        // Restart wake-word mode with the new microphone
+        if (previousExpiry > Date.now()) {
+
+            await enableWakeMode(previousExpiry);
+
+        } else {
+
+            publish("idle", "Microphone preference saved");
+
+        }
+
+
+        return status;
+
+    } catch (error) {
+
+        // Restore the previous microphone if switching fails
+        if (changed) {
+
+            try {
+
+                await savePreferredMicrophone(previousId);
+
+                if (previousExpiry > Date.now()) {
+
+                    await enableWakeMode(previousExpiry);
+
+                }
+
+            } catch (restoreError) {
+
+                publish("error", restoreError.message);
+
+            }
+
+        }
+
+        throw error;
+
+    } finally {
+
+        microphoneChanging = false;
+
+        resumeWakeMode();
+
+    }
+
+}
+
+// Release microphone when wake mode is disabled
+function releaseMicrophone() {
+
+    if (wakeEnabled || activeRecording) {
+        return;
+    }
+
+    stream?.getTracks().forEach(track => track.stop());
+
+    stream = null;
+
+}
+
+
+// Return to wake-word standby
+function resumeWakeMode() {
+
+    if (expireWakeModeIfNeeded()) {
+    return;
+}
+
+    if (
+        !wakeEnabled ||
+        activeRecording ||
+        isProcessing
+    ) {
+        return;
+    }
+
+    const track = stream?.getAudioTracks()[0];
+
+    if (!track || track.readyState !== "live") {
+
+        wakeEnabled = false;
+
+        releaseMicrophone();
+
+        publish("error", "Microphone disconnected");
+
+        return;
+
+    }
+
+    wakeDetector.start(track);
+
+}
+
+
+// Create wake-word detector
+const wakeDetector = createWakeWordDetector({
+
+    onReady() {
+
+        if (
+            wakeEnabled &&
+            !activeRecording &&
+            !isProcessing
+        ) {
+
+            publish("standby", 'Say "Shreya"');
+
+        }
+
+    },
+
+   onWake() {
+
+    if (
+        microphoneChanging ||
+        !wakeEnabled ||
+        expireWakeModeIfNeeded()
+    ) {
+
+        return;
+
+    }
+
+    startRecording(
+        crypto.randomUUID(),
+        "wake"
+    ).catch(console.error);
+
+},
+
+   onError(error) {
+
+    disableWakeMode();
+
+    publish("error", error);
+
+}
+
+});
+
+
+// Enable hands-free mode
+async function enableWakeMode(expiresAt) {
+
+    // Reject expired or invalid sessions
+    if (
+        !Number.isFinite(expiresAt) ||
+        expiresAt <= Date.now()
+    ) {
+
+        throw new Error("Invalid or expired session");
+
+    }
+
+
+    if (wakeEnabled) {
+
+        wakeExpiresAt = expiresAt;
+
+        publish(status.phase, status.message);
+
+        return;
+
+    }
+
+
+    if (activeRecording || isProcessing) {
+
+        throw new Error(
+            "Finish the current command first"
+        );
+
+    }
+
+
+    try {
+
+        await prepareWakeModel(false);
+
+
+        // Respect existing Chrome microphone permission
+        const permission =
+            await navigator.permissions.query({
+
+                name: "microphone"
+
+            });
+
+
+        if (permission.state !== "granted") {
+
+            throw new Error(
+                "Please enable microphone permission first"
+            );
+
+        }
+
+
+        const microphone = await getMicrophone();
+
+
+        // Check again after asynchronous initialization
+        if (Date.now() >= expiresAt) {
+
+            throw new Error("Session has expired");
+
+        }
+
+
+        wakeExpiresAt = expiresAt;
+
+        wakeEnabled = true;
+
+
+        // Check expiry every second
+        clearInterval(expiryTimer);
+
+        expiryTimer = setInterval(
+
+            expireWakeModeIfNeeded,
+
+            1000
+
+        );
+
+
+        // Stop wake mode if microphone access is revoked
+        microphone.getAudioTracks().forEach(track => {
+
+            track.addEventListener("ended", () => {
+
+                if (wakeEnabled && stream === microphone) {
+
+                    disableWakeMode();
+
+                    publish("error", "Microphone disconnected");
+
+                }
+
+            }, { once: true });
+
+        });
+
+
+        publish(
+            "starting",
+            "Starting wake-word detection"
+        );
+
+        resumeWakeMode();
+
+    } catch (error) {
+
+        wakeEnabled = false;
+
+        wakeExpiresAt = 0;
+
+        clearInterval(expiryTimer);
+
+        releaseMicrophone();
+
+        publish("error", error.message);
+
+        throw error;
+
+    }
+
+}
+
+
+// Disable hands-free mode
+function disableWakeMode() {
+
+    wakeEnabled = false;
+    wakeExpiresAt = 0;
+
+        clearInterval(expiryTimer);
+
+        expiryTimer = null;
+    wakeDetector.pause();
+
+    // Cancel an unfinished wake-activated recording
+    if (activeRecording?.source === "wake") {
+
+        stopRecording(
+            activeRecording.id,
+            false
+        );
+
+    }
+
+    releaseMicrophone();
+
+    if (activeRecording || isProcessing) {
+
+        publish(status.phase, status.message);
+
+    } else {
+
+        publish("idle", "Wake-word mode disabled");
+
+    }
+
+}
+
+function expireWakeModeIfNeeded() {
+
+    if (
+        wakeEnabled &&
+        Date.now() >= wakeExpiresAt
+    ) {
+
+        disableWakeMode();
+
+        console.log("Shreya: Wake session expired");
+
+        return true;
+
+    }
+
+    return false;
+
+}
+
+
+// Handle completion and return to standby
+function finish(phase, message) {
+
+    isProcessing = false;
+
+    releaseMicrophone();
+
+    publish(phase, message);
+
+    if (wakeEnabled) {
+
+        setTimeout(resumeWakeMode, 700);
+
+    }
+
+}
+
+
+// Start recording from popup, keyboard or wake word
+async function startRecording(id, source = "keyboard") {
+
+    if (activeRecording || isProcessing) {
+
+        throw new Error("Shreya is already busy");
+
+    }
+
+    // Pause wake detection during actual recording
+    wakeDetector.pause();
+
+
+    const job = {
+
+        id,
+        source,
+
+        recorder: null,
+
+        chunks: [],
+
+        shouldSend: false,
+
+        stopRequested: false,
+
+        timer: null,
+
+        stopSilence: null,
+
+        error: null,
+
+        startedAt: 0
+
+    };
+
+
+    activeRecording = job;
+
+    publish("starting", "Starting microphone");
+
+
+    try {
+
+        const microphone = await getMicrophone();
+
+
+        // The command may have been cancelled during startup
+        if (job.stopRequested) {
+
+            activeRecording = null;
+
+            finish("idle", "Recording cancelled");
+
+            return;
+
+        }
+
+
+        const recorder = new MediaRecorder(microphone, {
 
             mimeType: "audio/webm;codecs=opus",
 
@@ -40,129 +558,121 @@ async function startRecording(sessionId) {
 
         });
 
-
-        const recording = {
-
-            sessionId,
-
-            recorder,
-
-            stream,
-
-            chunks: [],
-
-            shouldSend: false,
-
-            timer: null,
-
-            startedAt: 0
-
-        };
+        job.recorder = recorder;
 
 
-        activeRecording = recording;
-
-
-
-        // Collect recorded audio
         recorder.ondataavailable = (event) => {
 
             if (event.data.size > 0) {
 
-                recording.chunks.push(event.data);
+                job.chunks.push(event.data);
 
             }
 
         };
 
 
-
-        // Handle recording errors
         recorder.onerror = () => {
 
-            recording.shouldSend = false;
+            job.error = "Audio recording failed";
 
-            clearTimeout(recording.timer);
-
-            stream.getTracks().forEach(track => track.stop());
-
-            if (activeRecording === recording) {
-                activeRecording = null;
-            }
-
-            console.error("Shreya: Recording failed");
+            stopRecording(id, false);
 
         };
 
 
-
-        // Recording completed
+        // Called after recording has stopped
         recorder.onstop = async () => {
 
-            clearTimeout(recording.timer);
+            clearTimeout(job.timer);
+
+            job.stopSilence?.();
+
+            activeRecording = null;
+           if (job.source === "wake") {
+
+                expireWakeModeIfNeeded();
+
+                if (!wakeEnabled) {
+
+                    finish("idle", "Hands-free session ended");
+
+                    return;
+
+                }
+
+            }
+
+            // Ignore cancelled or extremely short recordings
+            if (
+                !job.shouldSend ||
+                performance.now() - job.startedAt < 300
+            ) {
+
+                finish(
+
+                    job.error ? "error" : "idle",
+
+                    job.error || "Recording cancelled"
+
+                );
+
+                return;
+
+            }
 
 
-            // Release microphone immediately
-            stream.getTracks().forEach(track => {
+            const blob = new Blob(job.chunks, {
 
-                track.stop();
+                type: "audio/webm"
 
             });
 
 
-            if (activeRecording === recording) {
+            if (!blob.size) {
 
-                activeRecording = null;
-
-            }
-
-
-            // Do not send cancelled or extremely short recordings
-            if (
-                !recording.shouldSend ||
-                performance.now() - recording.startedAt < 300
-            ) {
+                finish("error", "No audio recorded");
 
                 return;
 
-            }
-
-
-            const audioBlob = new Blob(
-
-                recording.chunks,
-
-                {
-                    type: "audio/webm"
-                }
-
-            );
-
-
-            if (!audioBlob.size) {
-                return;
             }
 
 
             isProcessing = true;
 
+            releaseMicrophone();
+
+            publish(
+                "processing",
+                "Understanding your command..."
+            );
+
 
             try {
 
-                // Convert audio to Base64
-                const audio =
-                    await audioToBase64(audioBlob);
+                const audio = await audioToBase64(blob);
 
+                if (
+                    job.source === "wake" &&
+                    (!wakeEnabled || expireWakeModeIfNeeded())
+                ) {
 
-                // Reuse the existing Gemini integration
+                    finish("idle", "Hands-free session ended");
+
+                    return;
+
+                }
+                // Reuse your existing Gemini integration
                 const response =
                     await chrome.runtime.sendMessage({
 
                         action: "VOICE_COMMAND",
 
-                        audio: audio,
+                        audio,
 
-                        mimeType: "audio/webm"
+                        mimeType: "audio/webm",
+
+                        source: job.source
 
                     });
 
@@ -176,59 +686,81 @@ async function startRecording(sessionId) {
                 }
 
 
-                console.log(
-
-                    "Shreya: Command executed",
-
-                    response
-
-                );
-
+                finish("done", "Command completed");
 
             } catch (error) {
 
-                console.error(
-
-                    "Shreya: Command failed",
-
-                    error.message
-
-                );
-
-
-            } finally {
-
-                isProcessing = false;
+                finish("error", error.message);
 
             }
 
         };
 
 
-
-        // Begin recording
         recorder.start();
 
-        recording.startedAt = performance.now();
+        job.startedAt = performance.now();
+
+        publish("recording", "Shreya is listening...");
 
 
-        console.log("Shreya: Listening...");
+        // Safety limit on recording duration
+        job.timer = setTimeout(() => {
+
+            // Popup keeps its previous auto-submit behaviour
+            // Other recording modes cancel at the safety limit
+            stopRecording(id, source === "popup");
+
+        }, source === "popup" ? 10000 : 15000);
 
 
+        // Automatic silence detection only in wake mode
+        if (source === "wake") {
 
-        // Safety limit: cancel if held for over 15 seconds
-        recording.timer = setTimeout(() => {
+            const cleanup =
+                await startSilenceDetection(
 
-            stopRecording(sessionId, false);
+                    microphone,
 
-        }, 15000);
+                    // Three seconds of silence
+                    () => stopRecording(id, true),
 
+                    // No speech detected
+                    () => stopRecording(id, false)
+
+                );
+
+
+            if (
+                activeRecording === job &&
+                recorder.state === "recording"
+            ) {
+
+                job.stopSilence = cleanup;
+
+            } else {
+
+                cleanup();
+
+            }
+
+        }
 
     } catch (error) {
 
-        stream.getTracks().forEach(track => track.stop());
+        job.error = error.message;
 
-        activeRecording = null;
+        if (job.recorder?.state === "recording") {
+
+            stopRecording(id, false);
+
+        } else if (activeRecording === job) {
+
+            activeRecording = null;
+
+            finish("error", error.message);
+
+        }
 
         throw error;
 
@@ -237,37 +769,34 @@ async function startRecording(sessionId) {
 }
 
 
+// Stop an active recording
+function stopRecording(id, shouldSend = true) {
 
-// Stop microphone recording
-function stopRecording(sessionId, shouldSend = true) {
+    const job = activeRecording;
 
-    const recording = activeRecording;
-
-
-    if (
-        !recording ||
-        recording.sessionId !== sessionId
-    ) {
-
+    if (!job || job.id !== id) {
         return;
-
     }
 
+    job.shouldSend = shouldSend;
 
-    recording.shouldSend = shouldSend;
+    job.stopRequested = true;
+
+    clearTimeout(job.timer);
+
+    job.stopSilence?.();
 
 
-    if (recording.recorder.state === "recording") {
+    if (job.recorder?.state === "recording") {
 
-        recording.recorder.stop();
+        job.recorder.stop();
 
     }
 
 }
 
 
-
-// Listen for messages from background.js
+// Receive messages from background.js
 chrome.runtime.onMessage.addListener(
 
     (message, sender, sendResponse) => {
@@ -276,9 +805,7 @@ chrome.runtime.onMessage.addListener(
             message.target !== "offscreen" ||
             sender.id !== chrome.runtime.id
         ) {
-
             return false;
-
         }
 
 
@@ -286,10 +813,36 @@ chrome.runtime.onMessage.addListener(
 
             switch (message.action) {
 
+                case "WAKE_ENABLE":
+
+                    await enableWakeMode(message.expiresAt);
+
+                    break;
+
+
+                case "WAKE_DISABLE":
+
+                    disableWakeMode();
+
+                    break;
+
+
+                case "WAKE_STATUS":
+
+                    break;
+
+                case "MICROPHONE_CHANGE":
+
+                    await changeMicrophone(message.deviceId);
+
+                    break;
+
+
                 case "PTT_START":
 
                     await startRecording(
-                        message.sessionId
+                        message.sessionId,
+                        message.source || "keyboard"
                     );
 
                     break;
@@ -321,24 +874,27 @@ chrome.runtime.onMessage.addListener(
 
             }
 
+
+            return {
+                success: true,
+                ...status
+            };
+
         }
 
 
         handleMessage()
 
-            .then(() => {
-
-                sendResponse({
-                    success: true
-                });
-
-            })
+            .then(sendResponse)
 
             .catch(error => {
 
                 sendResponse({
+
                     success: false,
+
                     error: error.message
+
                 });
 
             });
