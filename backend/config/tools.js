@@ -51,6 +51,91 @@ export const functionDeclarations = [
 
     }
 },
+{
+    name: "interactWithWebsite",
+
+    description: `
+        Interact with visible elements on the user's
+        current webpage.
+
+        Supports buttons, links, page scrolling,
+        media controls, dropdowns and checkboxes.
+
+        Login and signup navigation is supported.
+        Never bypass authentication or security checks.
+    `,
+
+    parameters: {
+
+        type: "OBJECT",
+
+        properties: {
+
+            action: {
+
+                type: "STRING",
+
+                enum: [
+
+                    "click",
+                    "scroll",
+                    "media",
+                    "select",
+                    "check",
+                    "uncheck"
+
+                ]
+
+            },
+
+            target: {
+
+                type: "STRING",
+
+                description: `
+                    Visible element label or action target.
+
+                    Examples:
+                    login, sign up, search, next page,
+                    menu, country, remember me.
+
+                    For scroll:
+                    up, down, top, bottom.
+
+                    For media:
+                    play, pause, mute, unmute,
+                    volume, speed.
+                `
+
+            },
+
+            value: {
+
+                type: "STRING",
+
+                description: `
+                    Additional action value.
+
+                    Dropdown: India
+                    Volume: 50
+                    Speed: 2
+
+                    Use an empty string when not required.
+                `
+
+            }
+
+        },
+
+        required: [
+            "action",
+            "target",
+            "value"
+        ]
+
+    }
+
+},
 
 {
     name: "typeOnWebsite",

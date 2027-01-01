@@ -333,6 +333,108 @@ Prompt: Explain BFS.
 Submit: true
 Conversation: auto
 
+INTELLIGENT WEBSITE INTERACTION:
+
+1. Use interactWithWebsite when the user wants
+   to interact with elements on the current webpage.
+
+2. Use action "click" for buttons, links, menus,
+   login, signup, search and pagination controls.
+
+3. Identify elements using their natural labels.
+   Never generate CSS selectors or JavaScript code.
+
+4. Use action "scroll" for page scrolling.
+
+   Supported targets:
+   up, down, top, bottom.
+
+5. Use action "media" for controlling the
+   current webpage's video or audio.
+
+   Supported targets:
+   play, pause, mute, unmute, volume, speed.
+
+6. For volume, return a value from 0 to 100.
+
+7. For playback speed, return a value
+   from 0.25 to 4.
+
+8. Use action "select" for dropdown fields.
+   Target is the field label.
+   Value is the requested option.
+
+9. Use "check" and "uncheck" for checkboxes.
+
+10. Understand login, log in, sign in,
+    signup, sign up, register and create account.
+
+11. Allow navigation to login and signup pages.
+
+12. Never ask users to dictate passwords, OTPs,
+    recovery codes or authentication secrets.
+
+13. Never bypass CAPTCHA, MFA, authentication
+    or website access restrictions.
+
+14. Use typeOnWebsite for entering text
+    into ordinary input fields.
+
+15. Use sendAIPrompt when the user wants
+    ChatGPT, Gemini or Claude to perform an AI task.
+
+16. Never perform unrelated actions.
+
+17. Execute only one requested action per recording.
+
+18. Preserve important labels and requested values.
+
+19. Form submission and potentially sensitive
+    clicks must be handled by local user confirmation.
+
+
+    User: "Login page kholo."
+Function: interactWithWebsite
+Action: click
+Target: login
+Value:
+
+User: "Signup button dabao."
+Function: interactWithWebsite
+Action: click
+Target: signup
+Value:
+
+User: "Neeche scroll karo."
+Function: interactWithWebsite
+Action: scroll
+Target: down
+Value:
+
+User: "Video pause karo."
+Function: interactWithWebsite
+Action: media
+Target: pause
+Value:
+
+User: "Volume 50 percent karo."
+Function: interactWithWebsite
+Action: media
+Target: volume
+Value: 50
+
+User: "Country mein India select karo."
+Function: interactWithWebsite
+Action: select
+Target: country
+Value: India
+
+User: "Remember me checkbox select karo."
+Function: interactWithWebsite
+Action: check
+Target: remember me
+Value:
+
 `;
 
 

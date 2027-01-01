@@ -702,11 +702,11 @@ function App() {
         <div>
 
             <p className="text-sm font-semibold">
-                Universal Voice Typing
+                Website Automation
             </p>
 
             <p className="text-[10px] text-gray-500">
-                Fill website inputs using your voice
+                Control websites using your voice
             </p>
 
         </div>
