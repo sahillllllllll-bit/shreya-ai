@@ -44,6 +44,7 @@ shreya/
 |   |-- assets/
 |   |   `-- react.svg            # Starter/sample asset
 |   |-- entrypoints/
+|   |   |-- aiPrompt.content.js  # ChatGPT, Gemini aur Claude prompt automation
 |   |   |-- background.js        # Central Chrome extension message controller
 |   |   |-- content.js           # Basic starter content script; actual PTT code alag file mein hai
 |   |   |-- offscreen/
@@ -62,11 +63,16 @@ shreya/
 |   |-- hooks/
 |   |   |-- useAudioRecorder.js  # Reusable manual recording hook; popup mein directly use nahi hota
 |   |   `-- useSpeechRecognition.js # Reusable browser speech recognition hook; main flow mein directly use nahi hota
+|   |-- config/
+|   |   `-- aiProviders.js       # ChatGPT, Gemini aur Claude URLs, selectors aur page patterns
 |   |-- public/
 |   |   `-- icon/*.png           # Extension icons
 |   |-- services/
+|   |   |-- aiPromptService.js   # AI website tab selection aur prompt execution service
 |   |   |-- audioDeviceService.js # Microphone discovery, preference aur stream opening
 |   |   |-- browserService.js     # Browser tab aur navigation actions
+|   |   |-- domDetectorService.js # Dynamic DOM detection, input ranking aur MutationObserver waiting
+|   |   |-- domInputService.js   # Reusable safe input reading, typing aur verification service
 |   |   |-- geminiService.js      # Extension-to-backend API call
 |   |   |-- offscreenService.js   # Offscreen document creation aur queued messaging
 |   |   |-- sessionService.js     # 45-day wake session persistence
@@ -82,7 +88,7 @@ shreya/
 |   `-- README.md                # Basic WXT starter README
 |-- shared/
 |   `-- assistantConfig.mjs      # Assistant name, wake aliases, tagline aur versions
-`-- PROJECT_GUIDE.md              # Ye revision guide
+`-- sv-1.md                      # Project revision documentation
 ```
 
 Ignored folders: `node_modules/`, `frontend/.output/`, aur `frontend/.wxt/` generated/dependency folders hain.
@@ -112,6 +118,8 @@ Ignored folders: `node_modules/`, `frontend/.output/`, aur `frontend/.wxt/` gene
 
 - Gemini client ko environment configuration se initialize karta hai.
 - System prompt mein Hindi/English/Hinglish intent, safety aur dynamic website rules deta hai.
+- System prompt AI prompt automation ke liye provider, prompt, submit aur `auto/new/current` conversation mode bhi decide karta hai.
+- `sendAIPrompt` se user ne type-only ya send request ki hai, usko intent se identify karta hai.
 - Audio ko inline data ya text ko Gemini part ke form mein bhejta hai.
 - Gemini se exactly ek function call return karwata hai; no-call ya multiple-call ko rejection deta hai.
 - Function aur arguments ko backend response ke through extension ko deta hai.
@@ -120,6 +128,7 @@ Ignored folders: `node_modules/`, `frontend/.output/`, aur `frontend/.wxt/` gene
 
 - Gemini ke available browser function declarations define karta hai.
 - `openWebsite`, `searchGoogle`, `searchYouTube`, `openNewTab`, tab switching/closing aur history actions cover karta hai.
+- `sendAIPrompt` function ChatGPT, Gemini ya Claude ke liye provider, prompt, submit aur conversation parameters leta hai.
 - Har function ke parameter names aur types Gemini ko clear instruction dete hain.
 - Output ko `background.js` ke `executeAIFunction()` case handling se execute kiya jata hai.
 
@@ -136,6 +145,12 @@ Ignored folders: `node_modules/`, `frontend/.output/`, aur `frontend/.wxt/` gene
 - Security ke liye key ko rotate/change aur environment-specific secret management use karna best practice hai.
 
 ### Frontend configuration
+
+**`frontend/config/aiProviders.js`**
+
+- ChatGPT, Gemini aur Claude ke supported HTTPS hosts, URL patterns aur base URLs centralized rakhta hai.
+- Har provider ke input, Send aur busy-state selectors define karta hai.
+- Existing conversation URL detection aur provider identification functions provide karta hai.
 
 **`frontend/wxt.config.js`**
 
@@ -202,6 +217,14 @@ Ignored folders: `node_modules/`, `frontend/.output/`, aur `frontend/.wxt/` gene
 - Popup/offscreen sender identity aur valid internal URLs validate karta hai.
 - Microphone preference, status, PTT, wake session aur Gemini voice commands route karta hai.
 - Browser function call ko `browserService.js` actions mein execute karta hai.
+- `sendAIPrompt` function call ko `aiPromptService.js` ke through supported AI website automation par route karta hai.
+
+**`frontend/entrypoints/aiPrompt.content.js`**
+
+- ChatGPT, Gemini aur Claude AI websites par injected content script hai.
+- Page readiness ping aur `AI_PROMPT_EXECUTE` request receive karta hai.
+- Existing draft, busy AI, page change aur attachment-like draft ke safety checks run karta hai.
+- Dynamic prompt editor aur associated Send button detect karke prompt insert/send karta hai.
 
 **`frontend/entrypoints/offscreen/main.js`**
 
@@ -236,6 +259,13 @@ Ignored folders: `node_modules/`, `frontend/.output/`, aur `frontend/.wxt/` gene
 
 ### Services
 
+**`frontend/services/aiPromptService.js`**
+
+- `auto`, `new` aur `current` conversation modes handle karta hai.
+- Active tab mein AI website reuse karta hai ya required website ka new tab banaata hai.
+- Existing `current` conversation ko exactly identify karta hai aur multiple matches par ambiguous execution rokta hai.
+- Tab, content-script readiness aur final URL ko verify karke prompt execution command bhejta hai.
+
 **`frontend/services/audioDeviceService.js`**
 
 - Browser ke available audio input devices enumerate karta hai.
@@ -249,6 +279,21 @@ Ignored folders: `node_modules/`, `frontend/.output/`, aur `frontend/.wxt/` gene
 - Google/YouTube search URLs banata aur open karta hai.
 - Blank tab, close, refresh, back/forward aur previous/next tab actions implement karta hai.
 - All tab actions Chrome `tabs` API se execute hoti hain.
+
+**`frontend/services/domDetectorService.js`**
+
+- Visible, editable aur enabled inputs ko filter karke dynamic DOM candidates detect karta hai.
+- Provider-specific selectors, labels, composer structure, rich-text role aur nearby Send button se prompt input score karta hai.
+- `rankPromptEditors()` aur `findPromptEditor()` highest-confidence unique editor select karte hain.
+- Dynamic Send button ko editor ke nearby scope, aria labels, test IDs aur provider selectors se verify karta hai.
+- AI busy state, recognizable attachment draft aur MutationObserver-based DOM waiting implement karta hai.
+- `waitForDOM()` DOM changes par mutation observer, 60ms debounce aur fallback 400ms polling ke saath condition wait karta hai.
+
+**`frontend/services/domInputService.js`**
+
+- Input aur contenteditable editor ke liye reusable text read/write helpers deta hai.
+- Native input/textarea ke liye framework-compatible value setter aur rich text editor ke liye `insertText` behaviour use karta hai.
+- Existing draft milne, input changed hone ya text insertion verify na hone par safe error deta hai.
 
 **`frontend/services/geminiService.js`**
 
@@ -398,6 +443,70 @@ Ignored folders: `node_modules/`, `frontend/.output/`, aur `frontend/.wxt/` gene
 - Unknown/ambiguous website ke case mein Gemini `searchGoogle` par ja sakta hai.
 - Sensitive login/banking URLs direct guess nahi ki jati; search fallback ka instruction hai.
 
+### AI Prompt Automation
+
+- User natural Hindi, English ya Hinglish mein ChatGPT, Gemini ya Claude ko prompt automation ke liye bol sakta hai.
+- Gemini `sendAIPrompt` function choose karta hai aur provider, prompt, `submit` aur conversation mode arguments return karta hai.
+- `auto` active AI tab reuse karta hai ya new AI conversation open karta hai.
+- `new` naya chat open karta hai; `current` sirf single existing conversation ko continue karta hai.
+- `submit: false` prompt ko type karke insert karta hai, jabki `submit: true` associated Send button par click karta hai.
+
+**AI automation working flow**
+
+1. Background `sendAIPrompt` call ko `aiPromptService.js` ko bhejata hai.
+2. Service target tab select, tab ko active aur content script ko ready verify karta hai.
+3. `aiPrompt.content.js` provider aur exact target URL verify karta hai.
+4. DOM engine unique prompt editor aur final submit safety checks karta hai.
+5. Reusable input service prompt type aur insertion verify karta hai.
+6. Submit true ho to dynamic Send button milne ke baad exactly one click hota hai.
+7. Editor clear hone se successful submission verify hoti hai; verify na ho to result uncertain status deta hai.
+
+### Dynamic DOM Detection Engine
+
+- Website-specific selectors ke saath generic visibility/editability checks combine kiye jaate hain.
+- Navigation, sidebar aur dialog-like inputs ko candidates se exclude kiya jaata hai.
+- Search, password, OTP, email aur username jaise unrelated fields ko reject kiya jaata hai.
+- Prompt editor ko provider selector, prompt label, composer structure, textbox role aur nearby Send evidence se score milta hai.
+- Minimum score aur ambiguity threshold laga kar wrong input pe guess karna roka jaata hai.
+
+### Intelligent input ranking
+
+- Known provider selector ko +65, prompt label ko +45 aur composer structure ko +35 weight deta hai.
+- Rich-text/textarea, textbox role, editor width aur focused state bhi score improve karte hain.
+- Nearby Send button evidence bhi candidate ko additional confidence deta hai.
+- Highest score aur second candidate ke score-gap checks ke baad single editor select hota hai.
+
+### Dynamic Send button detection
+
+- Editor ke nearby form/composer scope mein Send button search hota hai.
+- Semantic labels, `data-testid`, provider selectors aur visibility checks use hote hain.
+- Stop, cancel, delete, attach, upload aur microphone jaise unrelated actions reject hote hain.
+- Scope mein exactly one editor aur exactly one nearby enabled Send button required hota hai.
+- Click se pehle editor, prompt text, busy state, URL aur button identity dobara verify hoti hai.
+
+### MutationObserver-based waiting
+
+- Prompt editor aur Send button ke availability ke liye `MutationObserver` DOM mutations observe karta hai.
+- Multiple rapid mutations ko 60ms debounce se combine kiya jaata hai.
+- 400ms fallback interval aur configurable timeout missed DOM changes ko handle karte hain.
+- Element milte hi observer disconnect hota hai; timeout ya final error par waiting cleanly close hoti hai.
+
+### Reusable DOM input service
+
+- `writeText()` native inputs aur contenteditable editors ke liye common safe typing API provide karta hai.
+- Input pehle focus aur existing text verify hota hai.
+- Native input ke liye prototype setter aur `input` event, rich text ke liye selection/caret aur `insertText` use hota hai.
+- 200ms framework-update wait ke baad inserted text dobara read aur normalize karke verify hota hai.
+
+### Draft protection and safety checks
+
+- Automation AI busy ho to edit ya submit nahi karta.
+- Prompt editor mein existing text milne par existing draft ko overwrite nahi karta.
+- Recognizable attachment drafts ko images, attachment containers aur remove/delete attachment labels se detect karta hai.
+- Page URL, expected conversation, visible tab aur document visibility ko har important step par verify karta hai.
+- User tab switch kare, conversation change ho ya editor replace ho to execution cancel ya connection error deta hai.
+- Submit action exactly once hota hai; automatic retry nahi hota aur uncertain result ko verify karne ko kehta hai.
+
 ### Browser tab management
 
 - `openNewTab` blank tab banata hai.
@@ -467,6 +576,12 @@ flowchart TD
     Background --> Browser[Chrome Tabs API]
     Browser --> OpenTabs[Open / Search / Close / Switch / Refresh]
     Browser --> CurrentPage[Current Tab / History]
+    Background --> AIPrompt[AI Prompt Service]
+    AIPrompt --> AITab[ChatGPT / Gemini / Claude Tab]
+    AITab --> AIContent[AI Prompt Content Script]
+    AIContent --> DOMDetector[Dynamic DOM Detector]
+    DOMDetector --> DOMInput[Reusable DOM Input Service]
+    DOMInput --> PromptEditor[Prompt Editor / Send Button]
 
     Status --> Popup
     Status --> Content[Supported-Website Content Script]

@@ -695,7 +695,12 @@ async function startRecording(id, source = "keyboard") {
                 }
 
 
-                finish("done", response.result?.message || "Command completed");
+                finish(
+                    "done",
+                    response.result?.result?.message ||
+                    response.result?.message ||
+                    "Command completed"
+                );
             } catch (error) {
 
                 finish("error", error.message);

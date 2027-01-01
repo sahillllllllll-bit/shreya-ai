@@ -8,15 +8,24 @@ import {
 
 import {
 
-    delay,
-    findElement,
-    hasVisibleElement,
-    waitFor,
     readInput,
     normalizeText,
     writeText
 
 } from "../services/domInputService.js";
+
+
+import {
+
+    isVisible,
+    isEditable,
+    findPromptEditor,
+    findAssociatedSendButton,
+    isAIBusy,
+    hasAttachmentDraft,
+    waitForDOM
+
+} from "../services/domDetectorService.js";
 
 
 export default defineContentScript({
@@ -39,18 +48,9 @@ export default defineContentScript({
         let busy = false;
 
 
-        // Execute the prompt automation
-        async function executePrompt(message) {
+        // Validate that the user is still on the intended page
+        function assertTarget(provider, expectedURL) {
 
-            const {
-                provider,
-                prompt,
-                submit,
-                expectedURL
-            } = message;
-
-
-            // Verify the target page
             if (
                 getAIProvider(location.href) !== provider ||
                 location.href !== expectedURL
@@ -62,11 +62,54 @@ export default defineContentScript({
 
             }
 
+            if (document.visibilityState !== "visible") {
 
+                throw new Error(
+                    "Please keep the AI website visible"
+                );
+
+            }
+
+        }
+
+
+        // Main prompt automation function
+        async function executePrompt(message) {
+
+            const {
+
+                provider,
+
+                prompt,
+
+                submit,
+
+                expectedURL
+
+            } = message;
+
+
+            // Validate provider
+            if (!Object.hasOwn(AI_PROVIDERS, provider)) {
+
+                throw new Error(
+                    "Unsupported AI provider"
+                );
+
+            }
+
+
+            // Validate prompt
             if (
+
                 typeof prompt !== "string" ||
+
                 !prompt.trim() ||
+
+                prompt.length > 12000 ||
+
                 typeof submit !== "boolean"
+
             ) {
 
                 throw new Error(
@@ -76,30 +119,17 @@ export default defineContentScript({
             }
 
 
-            if (document.visibilityState !== "visible") {
-
-                throw new Error(
-                    "Please keep the AI website visible"
-                );
-
-            }
-
-
             const config = AI_PROVIDERS[provider];
 
 
-            // Wait for the prompt editor
-            const editor = await waitFor(
-
-                () => findElement(config.inputSelectors),
-
-                10000
-
+            assertTarget(
+                provider,
+                expectedURL
             );
 
 
-            // Avoid sending into an ongoing AI response
-            if (hasVisibleElement(config.busySelectors)) {
+            // Prevent interference with ongoing AI responses
+            if (isAIBusy(config)) {
 
                 throw new Error(
                     "The AI is currently generating a response"
@@ -108,31 +138,107 @@ export default defineContentScript({
             }
 
 
-            // Protect existing drafts
+            // Dynamically detect the correct prompt editor
+            const editor = await waitForDOM(
+
+                () => {
+
+                    assertTarget(
+                        provider,
+                        expectedURL
+                    );
+
+                    return findPromptEditor(config);
+
+                },
+
+                15000,
+
+                "Could not identify a unique prompt editor"
+
+            );
+
+
+            console.log(
+                "AI Automation: Prompt editor detected"
+            );
+
+
+            // Check the editor again before typing
+            assertTarget(
+                provider,
+                expectedURL
+            );
+
+
+            if (
+                !isEditable(editor) ||
+                isAIBusy(config)
+            ) {
+
+                throw new Error(
+                    "The editor is no longer ready"
+                );
+
+            }
+
+
+            // Protect existing user drafts
             if (readInput(editor)) {
 
                 throw new Error(
-                    "An existing prompt is already present"
+                    "An existing draft was found. Clear it first."
                 );
 
             }
 
 
-            // Check that the page has not changed
-            if (location.href !== expectedURL) {
+            // Protect recognizable attachment drafts
+            if (hasAttachmentDraft(editor)) {
 
                 throw new Error(
-                    "The conversation changed before typing"
+                    "An existing attachment draft was found"
                 );
 
             }
 
 
-            // Reuse our general DOM typing function
-            await writeText(editor, prompt);
+            // Type the prompt using the existing typing engine
+            await writeText(
+                editor,
+                prompt
+            );
 
 
-            // If user only wants typing, stop here
+            // Verify that we are still on the same page
+            assertTarget(
+                provider,
+                expectedURL
+            );
+
+
+            // Verify inserted text
+            if (
+
+                !editor.isConnected ||
+
+                readInput(editor) !== normalizeText(prompt)
+
+            ) {
+
+                throw new Error(
+                    "Prompt insertion could not be verified"
+                );
+
+            }
+
+
+            console.log(
+                "AI Automation: Prompt inserted successfully"
+            );
+
+
+            // Stop here if the user requested typing only
             if (!submit) {
 
                 return {
@@ -147,70 +253,69 @@ export default defineContentScript({
             }
 
 
-            // Wait for the send button to become enabled
-            let sendButton;
+            // Dynamically find the associated Send button
+            const sendButton = await waitForDOM(
 
-            try {
+                () => {
 
-                sendButton = await waitFor(() => {
+                    assertTarget(
+                        provider,
+                        expectedURL
+                    );
 
-                    if (
-                        hasVisibleElement(config.busySelectors)
-                    ) {
+                    if (!editor.isConnected) {
 
-                        return null;
-
-                    }
-
-                    const button =
-                        findElement(config.sendSelectors);
-
-
-                    if (
-
-                        !button ||
-
-                        button.disabled ||
-
-                        button.getAttribute(
-                            "aria-disabled"
-                        ) === "true"
-
-                    ) {
-
-                        return null;
+                        throw new Error(
+                            "The prompt editor has changed"
+                        );
 
                     }
 
-                    return button;
+                    if (isAIBusy(config)) {
 
-                }, 5000);
+                        throw new Error(
+                            "The AI is already generating"
+                        );
 
-            } catch {
+                    }
 
-                throw new Error(
-                    "Prompt typed, but Send is unavailable. Please check the website."
-                );
+                    return findAssociatedSendButton(
+                        editor,
+                        config
+                    );
 
-            }
+                },
+
+                5000,
+
+                "Prompt typed, but a unique Send button could not be identified"
+
+            );
 
 
-            // Final checks before clicking Send
+            // Final validation before clicking
+            assertTarget(
+                provider,
+                expectedURL
+            );
+
+
             if (
 
-                location.href !== expectedURL ||
+                !isEditable(editor) ||
 
-                document.visibilityState !== "visible" ||
+                !isVisible(sendButton) ||
 
-                !editor.isConnected ||
+                isAIBusy(config) ||
 
-                !sendButton.isConnected ||
+                hasAttachmentDraft(editor) ||
 
-                sendButton.disabled ||
+                readInput(editor) !== normalizeText(prompt) ||
 
-                sendButton.getAttribute("aria-disabled") === "true" ||
-
-                readInput(editor) !== normalizeText(prompt)
+                findAssociatedSendButton(
+                    editor,
+                    config
+                ) !== sendButton
 
             ) {
 
@@ -221,49 +326,74 @@ export default defineContentScript({
             }
 
 
-            // Submit exactly once
+            // Click exactly once
             sendButton.click();
 
 
-            await delay(500);
+            console.log(
+                "AI Automation: Send button clicked"
+            );
 
 
-            // Check for the editor being cleared after submission
-            const updatedEditor =
-                findElement(config.inputSelectors);
+            // Check whether the editor cleared after submission
+            try {
 
+                await waitForDOM(
 
-            if (
-                updatedEditor &&
-                !readInput(updatedEditor)
-            ) {
+                    () => (
+
+                        getAIProvider(location.href) === provider &&
+
+                        editor.isConnected &&
+
+                        isVisible(editor) &&
+
+                        !readInput(editor)
+
+                    ),
+
+                    3000
+
+                );
+
 
                 return {
 
                     submitted: true,
+
+                    verifiedBy: "editor-cleared",
 
                     message:
                         `Prompt sent to ${config.name}`
 
                 };
 
+            } catch {
+
+                // Never retry automatically
+                return {
+
+                    submitted: null,
+
+                    message:
+                        "Send clicked. Check the conversation before retrying."
+
+                };
+
             }
-
-
-            // Do not retry automatically, to avoid duplicate prompts
-            throw new Error(
-                "Send was clicked, but submission could not be confirmed. Check the chat before retrying."
-            );
 
         }
 
 
-        // Receive messages from background.js
+        // Receive commands from background service worker
         chrome.runtime.onMessage.addListener(
 
             (message, sender, sendResponse) => {
 
-                if (sender.id !== chrome.runtime.id) {
+                if (
+                    sender.id !== chrome.runtime.id ||
+                    sender.tab
+                ) {
 
                     return false;
 
@@ -277,7 +407,8 @@ export default defineContentScript({
 
                         success: true,
 
-                        provider: getAIProvider(location.href),
+                        provider:
+                            getAIProvider(location.href),
 
                         url: location.href
 
@@ -288,6 +419,7 @@ export default defineContentScript({
                 }
 
 
+                // Ignore unrelated messages
                 if (
                     message.action !== "AI_PROMPT_EXECUTE"
                 ) {
@@ -297,7 +429,7 @@ export default defineContentScript({
                 }
 
 
-                // Prevent simultaneous prompt execution
+                // Prevent simultaneous commands
                 if (busy) {
 
                     sendResponse({
@@ -305,7 +437,7 @@ export default defineContentScript({
                         success: false,
 
                         error:
-                            "AI prompt automation is already running"
+                            "AI automation is already running"
 
                     });
 
@@ -333,6 +465,11 @@ export default defineContentScript({
 
                     .catch(error => {
 
+                        console.error(
+                            "AI Automation:",
+                            error.message
+                        );
+
                         sendResponse({
 
                             success: false,
@@ -350,7 +487,7 @@ export default defineContentScript({
                     });
 
 
-                // Keep response channel open
+                // Keep the response channel open
                 return true;
 
             }
