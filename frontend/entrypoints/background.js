@@ -14,6 +14,10 @@ import {
 } from "../services/browserService.js";
 
 import {
+    ASSISTANT_CONFIG
+} from "../../shared/assistantConfig.mjs";
+
+import {
 
     enableWakeSession,
 
@@ -39,27 +43,11 @@ import {
     updateStatus
 } from "../services/statusService.js";
 
+import {
 
-// Supported websites
-const websites = {
+    sendAIPrompt
 
-    youtube: "https://www.youtube.com",
-
-    google: "https://www.google.com",
-
-    chatgpt: "https://chatgpt.com",
-
-    gemini: "https://gemini.google.com",
-
-    claude: "https://claude.ai",
-
-    perplexity: "https://www.perplexity.ai",
-
-    github: "https://github.com",
-
-    leetcode: "https://leetcode.com"
-
-};
+} from "../services/aiPromptService.js";
 
 
 
@@ -92,16 +80,29 @@ async function executeAIFunction(functionCall) {
 
         case "openWebsite":
 
-            if (!Object.hasOwn(websites, args.website)) {
+    if (
+        typeof args.website !== "string" ||
+        !args.website.trim()
+    ) {
+        throw new Error("Invalid website");
+    }
 
-                throw new Error("Unsupported website");
+    return await openWebsite(args.website);
 
-            }
 
-            return await openWebsite(
-                websites[args.website]
-            );
+    case "sendAIPrompt":
 
+    return await sendAIPrompt({
+
+        provider: args.provider,
+
+        prompt: args.prompt,
+
+        submit: args.submit,
+
+        conversation: args.conversation
+
+    });
 
         case "searchGoogle":
 
@@ -166,12 +167,16 @@ async function executeAIFunction(functionCall) {
 
 export default defineBackground(() => {
 
-    console.log("Shreya AI background started");
+    console.log(
+    `${ASSISTANT_CONFIG.displayName} initialized`
+);
 
     // Restore saved session when Chrome starts
 chrome.runtime.onStartup.addListener(() => {
 
-    console.log("Shreya: Chrome started");
+  console.log(
+    `${ASSISTANT_CONFIG.displayName}  chrome started`
+);
 
     restoreWakeSession().catch(console.error);
 
@@ -280,7 +285,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
                             "shreyaPreferredMicrophone"
                         );
 
-                        return data.shreyaPreferredMicrophone || "null";
+                        return data.shreyaPreferredMicrophone || null;
 
                     }
 

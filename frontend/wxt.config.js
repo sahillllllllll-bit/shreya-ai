@@ -1,47 +1,53 @@
-import { defineConfig } from 'wxt';
-import tailwindcss from '@tailwindcss/vite';
+import { defineConfig } from "wxt";
+
+import tailwindcss from "@tailwindcss/vite";
+
+import {
+    ASSISTANT_CONFIG
+} from "../shared/assistantConfig.mjs";
+
 
 export default defineConfig({
 
-    modules: ['@wxt-dev/module-react'],
+    modules: ["@wxt-dev/module-react"],
 
     vite: () => ({
-        plugins: [tailwindcss()],
+        plugins: [tailwindcss()]
     }),
 
     manifest: {
 
-        name: 'Shreya AI',
+        name: ASSISTANT_CONFIG.displayName,
 
-        description: 'Your Voice. Your Browser.',
+        description: ASSISTANT_CONFIG.tagline,
 
-        version: '1.0.0',
+        version: ASSISTANT_CONFIG.extensionVersion,
 
-           permissions: [
+        permissions: [
             "offscreen",
             "storage",
             "alarms"
         ],
 
         host_permissions: [
-          "http://127.0.0.1/*"
+            "http://127.0.0.1/*",
+             "https://chatgpt.com/*",
+            "https://gemini.google.com/*",
+            "https://claude.ai/*"
         ],
 
         icons: {
-            16: 'icon/16.png',
-            32: 'icon/32.png',
-            48: 'icon/48.png',
-            96: 'icon/96.png',
-            128: 'icon/128.png',
+            16: "icon/16.png",
+            32: "icon/32.png",
+            48: "icon/48.png",
+            96: "icon/96.png",
+            128: "icon/128.png"
         },
 
-        // Keyboard shortcut configuration
         commands: {
 
-            // Opens the extension popup
             "_execute_action": {
 
-                // Default keyboard shortcut
                 suggested_key: {
                     default: "Alt+Shift+S"
                 }

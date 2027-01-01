@@ -1,13 +1,58 @@
 // Open a website in a new tab
-export async function openWebsite(url) {
+export async function openWebsite(website) {
 
-    const tab = await chrome.tabs.create({
-        url: url
+    // Validate the website argument
+    if (
+        typeof website !== "string" ||
+        !website.trim()
+    ) {
+
+        throw new Error("Invalid website");
+
+    }
+
+    let url;
+
+    try {
+
+        url = new URL(website.trim());
+
+    } catch {
+
+        throw new Error("Invalid website URL");
+
+    }
+
+
+    // Allow ordinary web URLs only
+    if (
+        url.protocol !== "https:" &&
+        url.protocol !== "http:"
+    ) {
+
+        throw new Error("Unsupported website protocol");
+
+    }
+
+
+    // Reject URLs containing embedded credentials
+    if (url.username || url.password) {
+
+        throw new Error("Unsafe website URL");
+
+    }
+
+
+    // Open website in a new tab
+    return await chrome.tabs.create({
+
+        url: url.href,
+
+        active: true
+
     });
 
-    return tab.id;
 }
-
 
 // Search something on Google
 export async function searchGoogle(query) {

@@ -1,3 +1,6 @@
+import {
+    ASSISTANT_CONFIG
+} from "../../shared/assistantConfig.mjs";
 const STATUS_CONFIG = {
 
     idle: {
@@ -69,9 +72,9 @@ export async function updateStatus(message) {
 
     await chrome.action.setTitle({
 
-        title: config.title
+    title: `${ASSISTANT_CONFIG.displayName} — ${status.message}`
 
-    });
+});
 
 
     // Notify existing content scripts

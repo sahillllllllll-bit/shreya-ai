@@ -10,7 +10,9 @@ import {
 import {
     startSilenceDetection
 } from "../../services/silenceDetection.js";
-
+import {
+    ASSISTANT_CONFIG
+} from "../../../shared/assistantConfig.mjs";
 import {
 
     getPreferredMicrophone,
@@ -253,7 +255,10 @@ const wakeDetector = createWakeWordDetector({
             !isProcessing
         ) {
 
-            publish("standby", 'Say "Shreya"');
+            publish(
+    "standby",
+    `Say "${ASSISTANT_CONFIG.name}"`
+);
 
         }
 
@@ -462,7 +467,9 @@ function expireWakeModeIfNeeded() {
 
         disableWakeMode();
 
-        console.log("Shreya: Wake session expired");
+       console.log(
+            `${ASSISTANT_CONFIG.name}: Wake session expired`
+        );
 
         return true;
 
@@ -496,7 +503,9 @@ async function startRecording(id, source = "keyboard") {
 
     if (activeRecording || isProcessing) {
 
-        throw new Error("Shreya is already busy");
+       throw new Error(
+    `${ASSISTANT_CONFIG.name} is already busy`
+);
 
     }
 
@@ -686,8 +695,12 @@ async function startRecording(id, source = "keyboard") {
                 }
 
 
-                finish("done", "Command completed");
-
+                finish(
+                    "done",
+                    response.result?.result?.message ||
+                    response.result?.message ||
+                    "Command completed"
+                );
             } catch (error) {
 
                 finish("error", error.message);
@@ -701,8 +714,10 @@ async function startRecording(id, source = "keyboard") {
 
         job.startedAt = performance.now();
 
-        publish("recording", "Shreya is listening...");
-
+       publish(
+    "recording",
+    `${ASSISTANT_CONFIG.name} is listening...`
+);
 
         // Safety limit on recording duration
         job.timer = setTimeout(() => {

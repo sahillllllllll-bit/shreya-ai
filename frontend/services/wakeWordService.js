@@ -1,5 +1,9 @@
 const LANGUAGE = "en-US";
 
+import {
+    ASSISTANT_CONFIG
+} from "../../shared/assistantConfig.mjs";
+
 function getSpeechRecognition() {
 
     return window.SpeechRecognition ||
@@ -55,6 +59,42 @@ export async function prepareWakeModel(allowInstall = false) {
 }
 
 
+// Normalize recognized speech
+function normalizeSpeech(text) {
+
+    return text
+
+        .normalize("NFKC")
+
+        .toLowerCase()
+
+        .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
+
+        .trim();
+
+}
+
+
+// Check whether recognized speech contains the wake word
+function containsWakeWord(transcript) {
+
+    const normalized = normalizeSpeech(transcript);
+
+    const speech = ` ${normalized} `;
+
+
+    return ASSISTANT_CONFIG.wakeWordAliases.some(alias => {
+
+        const normalizedAlias = normalizeSpeech(alias);
+
+        return normalizedAlias.length > 0 &&
+
+            speech.includes(` ${normalizedAlias} `);
+
+    });
+
+}
+
 // Wake-word detection controller
 export function createWakeWordDetector({
     onWake,
@@ -92,10 +132,14 @@ export function createWakeWordDetector({
             "phrases" in instance
         ) {
 
-            instance.phrases = [
-                new SpeechRecognitionPhrase("Shreya", 5),
-                new SpeechRecognitionPhrase("Hey Shreya", 5)
-            ];
+           instance.phrases =
+                ASSISTANT_CONFIG.wakeWordAliases.flatMap(alias => [
+
+                    new SpeechRecognitionPhrase(alias, 5),
+
+                    new SpeechRecognitionPhrase(`Hey ${alias}`, 5)
+
+                ]);
         }
 
 
@@ -124,12 +168,13 @@ export function createWakeWordDetector({
                     event.results[i][0].transcript.toLowerCase();
 
                 // Detect the wake word
-                const detected =
-                    /\b(shreya|shriya)\b/i.test(transcript);
+               const detected = containsWakeWord(transcript);
 
                 if (detected) {
 
-                    console.log("Shreya wake word detected");
+                    console.log(
+                            `${ASSISTANT_CONFIG.name} wake word detected`
+                        );
 
                     pause();
 
