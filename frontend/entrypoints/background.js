@@ -14,6 +14,14 @@ import {
 } from "../services/browserService.js";
 
 import {
+
+    captureVoiceTarget,
+
+    typeOnWebsite
+
+} from "../services/voiceTypingService.js";
+
+import {
     ASSISTANT_CONFIG
 } from "../../shared/assistantConfig.mjs";
 
@@ -71,7 +79,10 @@ function validateQuery(query) {
 
 
 // Execute Gemini-generated function
-async function executeAIFunction(functionCall) {
+async function executeAIFunction(
+    functionCall,
+    voiceTarget = null
+){
 
     const { name, args = {} } = functionCall;
 
@@ -103,6 +114,13 @@ async function executeAIFunction(functionCall) {
         conversation: args.conversation
 
     });
+
+    case "typeOnWebsite":
+
+    return await typeOnWebsite(
+        args,
+        voiceTarget
+    ); 
 
         case "searchGoogle":
 
@@ -326,10 +344,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
                         return await disableWakeSession();
 
-                    case "WAKE_STATUS":
-
-                        return await relayPTT(message);
-
+                    
 
                     case "SHREYA_STATUS":
 
@@ -366,51 +381,55 @@ chrome.alarms.onAlarm.addListener((alarm) => {
                             }
 
                             return await relayPTT(message);
+
+                            case "CAPTURE_VOICE_TARGET":
+
+                            if (
+                                sender.url !==
+                                chrome.runtime.getURL("offscreen.html")
+                            ) {
+
+                                throw new Error(
+                                    "Invalid capture request"
+                                );
+
+                            }
+
+                            return await captureVoiceTarget();
+
                     // New AI voice command
                     case "VOICE_COMMAND": {
 
+                            // Sender validation sabse pehle
+                            if (
+                                sender.url !==
+                                chrome.runtime.getURL("offscreen.html")
+                            ) {
+                                throw new Error("Invalid voice command sender");
+                            }
 
-                        console.time("Voice processing");
+                            console.time("Voice processing");
 
-
-                        // Send audio to backend
-                        const functionCall =
-                            await sendVoiceCommand(
-
+                            const functionCall = await sendVoiceCommand(
                                 message.audio,
-
                                 message.mimeType
-
                             );
 
+                            console.log("AI function:", functionCall.name);
 
-                        console.log(
-                            "AI function:",
-                            functionCall.name
-                        );
-
-
-                        // Execute selected function
-                        const result =
-                            await executeAIFunction(
-                                functionCall
+                            const result = await executeAIFunction(
+                                functionCall,
+                                message.voiceTarget
                             );
 
+                            console.timeEnd("Voice processing");
 
-                        console.timeEnd(
-                            "Voice processing"
-                        );
+                            return {
+                                function: functionCall.name,
+                                result: result
+                            };
+                        }
 
-
-                        return {
-
-                            function: functionCall.name,
-
-                            result: result
-
-                        };
-
-                    }
 
 
 

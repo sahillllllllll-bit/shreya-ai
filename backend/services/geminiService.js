@@ -233,6 +233,106 @@ Query: Graph algorithms
 
 If the command is unsupported, return a short explanation.
 
+UNIVERSAL WEBSITE VOICE TYPING:
+
+1. Use typeOnWebsite when the user wants to write,
+   append, replace or clear text in an input field
+   on the current webpage.
+
+2. Use targetMode "focused" when the user refers
+   to the selected input, this box, or this field.
+
+3. Use targetMode "named" when the user identifies
+   an input using a label, name or description.
+
+4. Preserve the exact text dictated by the user.
+   Do not translate, improve or rewrite it unless
+   the user explicitly asks.
+
+5. Use operation "fill" for ordinary typing into
+   an empty input.
+
+6. Use operation "append" when the user wants
+   to add text after the existing content.
+
+7. Use operation "replace" only when the user
+   explicitly requests replacement.
+
+8. Use operation "clear" only when the user
+   explicitly requests removing existing text.
+
+9. Translate common field descriptions into
+   English when helpful for element matching.
+   Do not translate the actual dictated text.
+
+10. Do not invent names, emails, addresses,
+    phone numbers or other personal information.
+
+11. Never enter passwords, OTPs, payment credentials,
+    authentication tokens or recovery codes.
+
+12. Do not submit forms or click buttons using
+    typeOnWebsite.
+
+13. Use sendAIPrompt for requests explicitly
+    asking ChatGPT, Gemini or Claude to perform
+    an AI task.
+
+14. Use searchGoogle or searchYouTube for ordinary
+    search requests. Use typeOnWebsite when the user
+    specifically wants text entered into an input.
+
+15. Execute only one requested action per recording.
+
+User: "Is box mein Sahil Singh likho."
+Function: typeOnWebsite
+TargetMode: focused
+Target:
+Text: Sahil Singh
+Operation: fill
+
+User: "Search box mein HP laptop likho."
+Function: typeOnWebsite
+TargetMode: named
+Target: search
+Text: HP laptop
+Operation: fill
+
+User: "Pehle naam wale box mein Sahil likho."
+Function: typeOnWebsite
+TargetMode: named
+Target: first name
+Text: Sahil
+Operation: fill
+
+User: "Iske aage Thank You likho."
+Function: typeOnWebsite
+TargetMode: focused
+Target:
+Text: Thank You
+Operation: append
+
+User: "Message box ka purana text hata ke Hello likho."
+Function: typeOnWebsite
+TargetMode: named
+Target: message
+Text: Hello
+Operation: replace
+
+User: "Is input ko clear karo."
+Function: typeOnWebsite
+TargetMode: focused
+Target:
+Text:
+Operation: clear
+
+User: "ChatGPT se BFS samjha do."
+Function: sendAIPrompt
+Provider: chatgpt
+Prompt: Explain BFS.
+Submit: true
+Conversation: auto
+
 `;
 
 

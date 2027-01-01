@@ -1,6 +1,16 @@
 import { useState, useEffect, useRef } from "react";
 
 import {
+
+    VOICE_TYPING_KEY,
+
+    VOICE_TYPING_ORIGINS,
+
+    isVoiceTypingEnabled
+
+} from "../../services/voiceTypingService.js";
+
+import {
     Mic,
     Square,
     LoaderCircle
@@ -49,6 +59,12 @@ async function sendCommand(action, options = {}) {
 
 function App() {
 
+    const [voiceTypingEnabled, setVoiceTypingEnabled] =
+     useState(false);
+
+    const [voiceTypingLoading, setVoiceTypingLoading] =
+     useState(false);
+
     const [status, setStatus] = useState({
 
         phase: "idle",
@@ -80,6 +96,95 @@ function App() {
     const isRecording = status.phase === "recording";
 
     const isProcessing = status.phase === "processing";
+
+    useEffect(() => {
+
+    isVoiceTypingEnabled()
+
+        .then(setVoiceTypingEnabled)
+
+        .catch(error => {
+
+            setError(error.message);
+
+        });
+
+     }, []);
+
+     async function toggleVoiceTyping() {
+
+    setVoiceTypingLoading(true);
+
+    setError("");
+
+
+    try {
+
+        // Disable Universal Voice Typing
+        if (voiceTypingEnabled) {
+
+            await chrome.storage.local.set({
+
+                [VOICE_TYPING_KEY]: false
+
+            });
+
+
+            setVoiceTypingEnabled(false);
+
+
+            // Revoke optional website permissions
+            await chrome.permissions.remove({
+
+                origins: VOICE_TYPING_ORIGINS
+
+            });
+
+
+            return;
+
+        }
+
+
+        // Request optional website permission
+        const granted =
+            await chrome.permissions.request({
+
+                origins: VOICE_TYPING_ORIGINS
+
+            });
+
+
+        if (!granted) {
+
+            throw new Error(
+                "Website access permission was not granted"
+            );
+
+        }
+
+
+        // Save the user's preference
+        await chrome.storage.local.set({
+
+            [VOICE_TYPING_KEY]: true
+
+        });
+
+
+        setVoiceTypingEnabled(true);
+
+    } catch (error) {
+
+        setError(error.message);
+
+    } finally {
+
+        setVoiceTypingLoading(false);
+
+    }
+
+}
 
      useEffect(() => {
 
@@ -588,6 +693,93 @@ function App() {
         Preferred microphone
     </label>
 
+{/* Universal Voice Typing */}
+
+<div className="border rounded-xl p-3 mt-4">
+
+    <div className="flex items-center justify-between">
+
+        <div>
+
+            <p className="text-sm font-semibold">
+                Universal Voice Typing
+            </p>
+
+            <p className="text-[10px] text-gray-500">
+                Fill website inputs using your voice
+            </p>
+
+        </div>
+
+
+        <button
+
+            role="switch"
+
+            aria-label="Universal Voice Typing"
+
+            aria-checked={voiceTypingEnabled}
+
+            onClick={toggleVoiceTyping}
+
+            disabled={
+                voiceTypingLoading || pending
+            }
+
+            className={`w-11 h-6 rounded-full
+                flex items-center p-1 transition
+                shrink-0
+
+                ${voiceTypingEnabled
+
+                    ? "bg-green-500"
+
+                    : "bg-gray-300"
+
+                }`}
+
+        >
+
+            <span
+
+                className={`w-4 h-4 bg-white
+                    rounded-full transition-transform
+
+                    ${voiceTypingEnabled
+
+                        ? "translate-x-5"
+
+                        : "translate-x-0"
+
+                    }`}
+
+            />
+
+        </button>
+
+    </div>
+
+
+    <p className="text-[10px] text-gray-500 mt-3">
+
+        Requires access to ordinary websites.
+        Passwords and sensitive fields are restricted.
+        Forms are never submitted automatically.
+
+    </p>
+
+
+    {voiceTypingEnabled && (
+
+        <p className="text-[10px] text-green-600 mt-2">
+
+            Select an input or speak its field name.
+
+        </p>
+
+    )}
+
+</div>
 
     <select
 
@@ -685,6 +877,7 @@ function App() {
         </div>
 
     );
+
 
 }
 

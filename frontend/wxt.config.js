@@ -26,7 +26,8 @@ export default defineConfig({
         permissions: [
             "offscreen",
             "storage",
-            "alarms"
+            "alarms",
+            "scripting"
         ],
 
         host_permissions: [
@@ -34,6 +35,10 @@ export default defineConfig({
              "https://chatgpt.com/*",
             "https://gemini.google.com/*",
             "https://claude.ai/*"
+        ],
+        optional_host_permissions: [
+            "https://*/*",
+            "http://*/*"
         ],
 
         icons: {
