@@ -52,7 +52,101 @@ export const functionDeclarations = [
     }
 },
 
+{
+    name: "typeOnWebsite",
 
+    description: `
+        Enter, append, replace or clear text in an editable
+        input field on the user's current webpage.
+
+        Support focused inputs and automatically identify
+        named fields using their labels and placeholders.
+
+        Do not submit forms or click buttons.
+        Do not enter passwords, OTPs, payment credentials
+        or authentication secrets.
+    `,
+
+    parameters: {
+
+        type: "OBJECT",
+
+        properties: {
+
+            targetMode: {
+
+                type: "STRING",
+
+                enum: [
+                    "focused",
+                    "named"
+                ],
+
+                description: `
+                    focused: Use the input selected by the user.
+                    named: Identify the input from its description.
+                `
+
+            },
+
+            target: {
+
+                type: "STRING",
+
+                description: `
+                    Description of the target input field.
+
+                    Examples: first name, email, search,
+                    message, address, city.
+
+                    Use an empty string in focused mode.
+                `
+
+            },
+
+            text: {
+
+                type: "STRING",
+
+                description: `
+                    Exact text the user wants to enter.
+                    Preserve spelling, meaning and language.
+                    Use an empty string for clear.
+                `
+
+            },
+
+            operation: {
+
+                type: "STRING",
+
+                enum: [
+                    "fill",
+                    "append",
+                    "replace",
+                    "clear"
+                ],
+
+                description: `
+                    fill: Enter text into an empty field.
+                    append: Add text after existing text.
+                    replace: Replace existing text.
+                    clear: Remove existing text.
+                `
+
+            }
+
+        },
+
+        required: [
+            "targetMode",
+            "target",
+            "text",
+            "operation"
+        ]
+
+    }
+},
     // Search Google
     {
         name: "searchGoogle",

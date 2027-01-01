@@ -539,6 +539,25 @@ async function startRecording(id, source = "keyboard") {
 
     activeRecording = job;
 
+            // Capture the original browser tab in parallel
+        job.voiceTargetPromise = chrome.runtime.sendMessage({
+
+            action: "CAPTURE_VOICE_TARGET"
+
+        })
+
+        .then(response => {
+
+            return response?.success
+
+                ? response.result
+
+                : null;
+
+        })
+
+        .catch(() => null);
+
     publish("starting", "Starting microphone");
 
 
@@ -672,6 +691,10 @@ async function startRecording(id, source = "keyboard") {
 
                 }
                 // Reuse your existing Gemini integration
+                const voiceTarget =
+                    await job.voiceTargetPromise;
+
+
                 const response =
                     await chrome.runtime.sendMessage({
 
@@ -681,7 +704,9 @@ async function startRecording(id, source = "keyboard") {
 
                         mimeType: "audio/webm",
 
-                        source: job.source
+                        source: job.source,
+
+                        voiceTarget
 
                     });
 
