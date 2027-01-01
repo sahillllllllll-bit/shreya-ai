@@ -3,40 +3,54 @@ import { Type } from "@google/genai";
 export const functionDeclarations = [
 
     // Open supported websites
-    {
-        name: "openWebsite",
+   {
+    name: "openWebsite",
 
-        description:
-            "Open a supported website in a new browser tab",
+    description: `
+        Open a website or a specific webpage requested
+        by the user.
 
-        parameters: {
-            type: Type.OBJECT,
+        Understand natural Hindi, English, Hinglish,
+        informal sentences and pronunciation mistakes.
 
-            properties: {
+        Return the complete official URL when the
+        intended website is reliably known.
 
-                website: {
-                    type: Type.STRING,
+        If the website or specific page is uncertain,
+        use searchGoogle instead.
 
-                    enum: [
-                        "youtube",
-                        "google",
-                        "chatgpt",
-                        "gemini",
-                        "claude",
-                        "perplexity",
-                        "github",
-                        "leetcode"
-                    ],
+        Never invent domains or sensitive login URLs.
+    `,
 
-                    description:
-                        "The website requested by the user"
-                }
+    parameters: {
 
-            },
+        type: "OBJECT",
 
-            required: ["website"]
-        }
-    },
+        properties: {
+
+            website: {
+
+                type: "STRING",
+
+                description: `
+                    Complete website URL, including HTTPS.
+
+                    Examples:
+                    https://www.instagram.com/
+                    https://stackoverflow.com/
+                    https://docs.python.org/3/
+
+                    Do not return guessed or invented URLs.
+                `
+
+            }
+
+        },
+
+        required: ["website"]
+
+    }
+},
 
 
     // Search Google
@@ -138,6 +152,101 @@ export const functionDeclarations = [
 
         description:
             "Navigate forwards in the current tab's history"
+    },
+
+    {
+    name: "sendAIPrompt",
+
+    description: `
+        Write a prompt into ChatGPT, Gemini or Claude
+        and optionally submit it.
+
+        Understand conversational Hindi, English and
+        Hinglish commands.
+
+        Use this function when the user wants to ask
+        an AI assistant a question, request a task,
+        or send a follow-up prompt.
+    `,
+
+    parameters: {
+
+        type: "OBJECT",
+
+        properties: {
+
+            provider: {
+
+                type: "STRING",
+
+                enum: [
+                    "chatgpt",
+                    "gemini",
+                    "claude"
+                ],
+
+                description: "The target AI website"
+
+            },
+
+            prompt: {
+
+                type: "STRING",
+
+                description: `
+                    The prompt the user wants to enter.
+                    Preserve the user's intent, details
+                    and requested language.
+                `
+
+            },
+
+            submit: {
+
+                type: "BOOLEAN",
+
+                description: `
+                    True if the user wants to ask
+                    the AI or submit the prompt.
+
+                    False if the user only wants
+                    to type or prepare the prompt.
+                `
+
+            },
+
+            conversation: {
+
+                type: "STRING",
+
+                enum: [
+                    "auto",
+                    "new",
+                    "current"
+                ],
+
+                description: `
+                    new: Start a new conversation.
+
+                    current: Continue an existing
+                    conversation.
+
+                    auto: Reuse the active AI chat,
+                    otherwise open a new chat.
+                `
+
+            }
+
+        },
+
+        required: [
+            "provider",
+            "prompt",
+            "submit",
+            "conversation"
+        ]
+
     }
+},
 
 ];

@@ -18,6 +18,10 @@ import {
 
 } from "../../services/audioDeviceService.js";
 
+import {
+    ASSISTANT_CONFIG
+} from "../../../shared/assistantConfig.mjs";
+
 
 async function sendCommand(action, options = {}) {
 
@@ -342,11 +346,11 @@ function App() {
             <div className="text-center">
 
                 <h1 className="text-2xl font-bold">
-                    Shreya AI
+                    {ASSISTANT_CONFIG.displayName}
                 </h1>
 
                 <p className="text-xs text-gray-500">
-                    Your Voice. Your Browser.
+                    {ASSISTANT_CONFIG.tagline}
                 </p>
 
             </div>
@@ -364,7 +368,7 @@ function App() {
                     </p>
 
                     <p className="text-xs text-gray-500">
-                        Say "Shreya" to activate
+                        Say "{ASSISTANT_CONFIG.name}" to activate
                     </p>
 
                 </div>
@@ -514,7 +518,9 @@ function App() {
 
                 <p>Alt + Q / Fn + F8 — Hold to speak</p>
 
-                <p>Say "Shreya" — Hands-free activation</p>
+               <p>
+                    Say "{ASSISTANT_CONFIG.name}" — Hands-free activation
+                </p>
 
             </div>
 
@@ -533,23 +539,26 @@ function App() {
             </button>
 
 
-            <p className="text-[10px] text-gray-500
-            
-                          text-center mt-4">
+           <p className="text-[10px] text-gray-500
+              text-center mt-4">
 
-                Wake-word detection runs locally.
-                Recorded commands are processed by Gemini.
-                Hands-free mode keeps your microphone active.
+    {ASSISTANT_CONFIG.name}'s wake-word detection
+    runs locally.
 
-            </p>
+    Recorded commands are processed by Gemini.
 
+    Hands-free mode keeps your microphone active.
 
-            <p className="text-xs text-gray-400
-                          text-center border-t mt-4 pt-3">
+</p>
 
-                Shreya AI | SV-1
+           <p className="text-xs text-gray-400
+              text-center border-t mt-4 pt-3">
 
-            </p>
+    {ASSISTANT_CONFIG.displayName}
+    {" | "}
+    {ASSISTANT_CONFIG.version}
+
+</p>
 
             {/* Audio Settings */}
 

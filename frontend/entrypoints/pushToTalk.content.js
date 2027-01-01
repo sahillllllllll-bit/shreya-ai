@@ -1,3 +1,7 @@
+import {
+    ASSISTANT_CONFIG
+} from "../../shared/assistantConfig.mjs";
+
 export default defineContentScript({
 
     matches: [
@@ -205,7 +209,7 @@ export default defineContentScript({
                 },
 
                 recording: {
-                    label: "Shreya is listening...",
+                    label:  `${ASSISTANT_CONFIG.name} is listening...`,
                     color: "#4ade80"
                 },
 
