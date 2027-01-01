@@ -352,3 +352,169 @@ export async function typeOnWebsite(
     return response.result;
 
 }
+
+export async function interactOnWebsite(
+    args,
+    voiceTarget
+) {
+
+    // Check user permission
+    if (!await isVoiceTypingEnabled()) {
+
+        throw new Error(
+
+            "Enable Universal Voice Typing " +
+
+            "from the extension popup"
+
+        );
+
+    }
+
+
+    // Validate original webpage context
+    if (!voiceTarget?.snapshot) {
+
+        throw new Error(
+            "Could not access the original webpage"
+        );
+
+    }
+
+
+    const {
+
+        action,
+
+        target,
+
+        value
+
+    } = args;
+
+
+    // Validate function arguments
+    const allowedActions = [
+
+        "click",
+
+        "scroll",
+
+        "media",
+
+        "select",
+
+        "check",
+
+        "uncheck"
+
+    ];
+
+
+    if (
+
+        !allowedActions.includes(action) ||
+
+        typeof target !== "string" ||
+
+        !target.trim() ||
+
+        target.length > 200 ||
+
+        typeof value !== "string" ||
+
+        value.length > 500
+
+    ) {
+
+        throw new Error(
+            "Invalid website interaction"
+        );
+
+    }
+
+
+    // Ensure the original browser tab is still active
+    const currentTab = await getActiveTab();
+
+
+    if (
+
+        currentTab.id !== voiceTarget.tabId ||
+
+        currentTab.url !== voiceTarget.snapshot.url
+
+    ) {
+
+        throw new Error(
+            "You switched tabs during voice processing"
+        );
+
+    }
+
+
+    let response;
+
+
+    try {
+
+        response = await chrome.tabs.sendMessage(
+
+            currentTab.id,
+
+            {
+
+                action: "VOICE_INTERACTION_EXECUTE",
+
+                interaction: {
+
+                    action,
+
+                    target,
+
+                    value
+
+                },
+
+                snapshot:
+                    voiceTarget.snapshot
+
+            },
+
+            {
+
+                frameId: 0
+
+            }
+
+        );
+
+    } catch {
+
+        throw new Error(
+
+            "The webpage changed or became unavailable. " +
+
+            "Check the action before retrying."
+
+        );
+
+    }
+
+
+    if (!response?.success) {
+
+        throw new Error(
+
+            response?.error ||
+
+            "Website interaction failed"
+
+        );
+
+    }
+
+
+    return response.result;
+
+}

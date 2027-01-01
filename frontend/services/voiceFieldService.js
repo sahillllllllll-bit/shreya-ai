@@ -95,7 +95,28 @@ const FIELD_ALIASES = {
         "pin code",
         "pincode",
         "postcode"
-    ]
+    ],
+    "username": [
+
+    "username",
+
+    "user name",
+
+    "login name",
+
+    "user id"
+
+],
+
+"country": [
+
+    "country",
+
+    "country name",
+
+    "nation"
+
+]
 
 };
 
@@ -234,16 +255,15 @@ function isSensitiveField(element) {
     // but permit ordinary postal PIN codes
     if (
 
-        /\bpin\b/.test(metadata) &&
+    /\b(pin|pincode)\b/.test(metadata) &&
 
-        !/\b(postal|zip|address|pincode|pin code)\b/
-            .test(metadata)
+    !/\b(postal|zip|address)\b/.test(metadata)
 
-    ) {
+) {
 
-        return true;
+    return true;
 
-    }
+}
 
 
     const autocomplete = normalize(
@@ -266,11 +286,27 @@ function isSensitiveField(element) {
     // Avoid interacting with authentication forms
     const form = element.closest("form");
 
-    if (form?.querySelector('input[type="password"]')) {
 
-        return true;
+        // Allow only recognizable non-secret fields
+        // inside login and signup forms
+        if (form?.querySelector('input[type="password"]')) {
 
-    }
+            const ordinaryField =
+
+                ["email", "tel"].includes(element.type) ||
+
+                /\b(username|user name|user id|email|e mail|first name|given name|last name|family name|surname|full name|your name|phone|mobile|telephone)\b/
+
+                    .test(metadata);
+
+
+            if (!ordinaryField) {
+
+                return true;
+
+            }
+
+        }
 
 
     return false;

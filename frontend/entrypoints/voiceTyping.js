@@ -10,6 +10,12 @@ import {
 
 } from "../services/voiceFieldService.js";
 
+import {
+
+    executeInteraction
+
+} from "../services/interactionService.js";
+
 
 export default defineUnlistedScript(() => {
 
@@ -297,110 +303,162 @@ export default defineUnlistedScript(() => {
         };
 
     }
+    
+    async function executeWebsiteInteraction(message) {
 
+    const {
+
+        interaction,
+
+        snapshot
+
+    } = message;
+
+
+    // Validate the original page
+    assertTarget(snapshot);
+
+
+    // Execute the requested interaction
+    return await executeInteraction(
+
+        interaction,
+
+        () => assertTarget(snapshot)
+
+    );
+
+}
 
     // Receive commands from background service
-    chrome.runtime.onMessage.addListener(
+   chrome.runtime.onMessage.addListener(
 
-        (message, sender, sendResponse) => {
+    (message, sender, sendResponse) => {
 
-            // Accept extension messages only
-            if (
+        // Accept messages from our extension only
+        if (
 
-                sender.id !== chrome.runtime.id ||
+            sender.id !== chrome.runtime.id ||
 
-                sender.tab
+            sender.tab
 
-            ) {
+        ) {
 
-                return false;
+            return false;
 
-            }
+        }
 
 
-            // Capture current input context
-            if (message.action === "VOICE_TYPING_CAPTURE") {
+        // Capture original webpage
+        if (
+            message.action === "VOICE_TYPING_CAPTURE"
+        ) {
+
+            sendResponse({
+
+                success: true,
+
+                result: captureTarget()
+
+            });
+
+            return false;
+
+        }
+
+
+        // Check supported actions
+        const supportedActions = [
+
+            "VOICE_TYPING_EXECUTE",
+
+            "VOICE_INTERACTION_EXECUTE"
+
+        ];
+
+
+        if (
+
+            !supportedActions.includes(
+                message.action
+            )
+
+        ) {
+
+            return false;
+
+        }
+
+
+        // Prevent simultaneous actions
+        if (busy) {
+
+            sendResponse({
+
+                success: false,
+
+                error:
+                    "Another website action is running"
+
+            });
+
+            return false;
+
+        }
+
+
+        busy = true;
+
+
+        // Select the correct execution engine
+        const execution =
+
+            message.action ===
+                "VOICE_TYPING_EXECUTE"
+
+                ? executeTyping(message)
+
+                : executeWebsiteInteraction(message);
+
+
+        execution
+
+            .then(result => {
 
                 sendResponse({
 
                     success: true,
 
-                    result: captureTarget()
+                    result
 
                 });
 
-                return false;
+            })
 
-            }
-
-
-            // Ignore unrelated commands
-            if (
-                message.action !== "VOICE_TYPING_EXECUTE"
-            ) {
-
-                return false;
-
-            }
-
-
-            if (busy) {
+            .catch(error => {
 
                 sendResponse({
 
                     success: false,
 
-                    error:
-                        "Voice typing is already running"
+                    error: error.message
 
                 });
 
-                return false;
+            })
 
-            }
+            .finally(() => {
 
+                busy = false;
 
-            busy = true;
-
-
-            executeTyping(message)
-
-                .then(result => {
-
-                    sendResponse({
-
-                        success: true,
-
-                        result
-
-                    });
-
-                })
-
-                .catch(error => {
-
-                    sendResponse({
-
-                        success: false,
-
-                        error: error.message
-
-                    });
-
-                })
-
-                .finally(() => {
-
-                    busy = false;
-
-                });
+            });
 
 
-            return true;
+        return true;
 
-        }
+    }
 
-    );
+);
 
 
     console.log(

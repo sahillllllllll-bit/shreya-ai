@@ -17,7 +17,9 @@ import {
 
     captureVoiceTarget,
 
-    typeOnWebsite
+    typeOnWebsite,
+
+    interactOnWebsite
 
 } from "../services/voiceTypingService.js";
 
@@ -121,6 +123,12 @@ async function executeAIFunction(
         args,
         voiceTarget
     ); 
+
+case "interactWithWebsite":
+return await interactOnWebsite(
+    args,
+    voiceTarget
+);
 
         case "searchGoogle":
 
